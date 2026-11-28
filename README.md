@@ -1,6 +1,8 @@
 # FrugalAI
 
-Skin-lesion classification on HAM 10000 with a fine-tuned ResNet-18. This page summarizes the work so far: the data split, fine-tuning, and the evaluation of the FP32 baseline against its INT8 versions: weight-only quantization, per-channel and per-tensor ([quantization/ptq/weight_only/](quantization/ptq/weight_only/)), static post-training quantization ([quantization/ptq/static/](quantization/ptq/static/)), and quantization-aware training ([quantization/qat/](quantization/qat/)), plus pruning in FP32: structured filter pruning ([pruning/structured/filter/](pruning/structured/filter/)) and unstructured weight pruning ([pruning/unstructured/](pruning/unstructured/)).
+Skin-lesion classification on HAM 10000 with a fine-tuned ResNet-18. This page summarizes the work so far: the data split, fine-tuning, and the evaluation of the FP32 baseline against its INT8 versions: weight-only quantization, per-channel and per-tensor ([quantization/ptq/weight_only/](quantization/ptq/weight_only/)), static post-training quantization ([quantization/ptq/static/](quantization/ptq/static/)), and quantization-aware training ([quantization/qat/](quantization/qat/)), plus four pruning methods in FP32: structured filter pruning ([pruning/structured/filter/](pruning/structured/filter/)), unstructured weight pruning ([pruning/unstructured/](pruning/unstructured/)), whole-block pruning ([pruning/structured/whole_block/](pruning/structured/whole_block/)) and residual-branch pruning ([pruning/structured/residual_branch/](pruning/structured/residual_branch/)). Section 12 compares all of them; a paper-style comparison of every method is in [evaluation/tables/comparison_table.pdf](evaluation/tables/comparison_table.pdf).
+
+Status: quantization and pruning are done, each on its own. Every number below is on the **validation** split; the test split has not been used yet.
 
 ## 1. Dataset
 
@@ -140,8 +142,14 @@ The three QAT models are evaluated together with FP32 in their own session:
 
 ```
 python evaluation/evaluate.py --models fp32 qat qat_seed1 qat_seed2 --results-dir quantization/qat/results/evaluation_seeds
-python quantization/qat/plot_latency.py   # latency summary figure
+python quantization/qat/plot_latency.py     # latency summary figure
+python quantization/qat/plot_seed_mean.py   # QAT vs FP32, mean of the 3 seeds, one summary figure
+python quantization/qat/plot_simple.py      # simple bar plots: accuracy, size, speed, energy (for slides)
 ```
+
+Figures: [latency_summary_validation.png](quantization/qat/results/evaluation_seeds/latency_summary_validation.png), [qat_mean_of_3_seeds_validation.png](quantization/qat/results/evaluation_seeds/qat_mean_of_3_seeds_validation.png) and the simple plots in [simple/](quantization/qat/results/evaluation_seeds/simple/). Older single-seed QAT evaluations were deleted; only the 3-seed session is kept.
+
+**Why three seeds.** One fine-tuning run is a single draw: the image order and the augmentation are random, and on 1,532 validation images that alone moves macro F1 by about ±2 points (the three FP32 controls of section 8 range from 70.98 to 73.19). A difference between two models smaller than that cannot be attributed to the method with one run. Repeating with seeds 42, 1 and 2 gives the mean and the spread, and a result is called significant only when it is significant in all three seeds, in the same direction. Seeds are used for every method that trains (QAT, pruning fine-tuning) at its best setting; static PTQ has no training, so its three seeds are three calibration sets.
 
 ## 7. Results: FP32 baseline vs quantized models (validation set, 1,532 images)
 
@@ -163,6 +171,8 @@ FP32, weight-only and static PTQ were measured in one session; QAT was re-measur
 
 ### Why 8-bit weights lose almost nothing: bit-width sweep
 
+**Question it answers:** how many bits do the weights really need before the model breaks, i.e. is 8 bits a safe margin or close to the edge? It isolates the weights (activations stay FP32, as in weight-only PTQ). **Answer: performance holds down to 7 bits and collapses at 4 bits**, so INT8 has about one bit of margin. Figure (macro F1, melanoma recall, accuracy and % of predictions identical to FP32 against the bit width, bit labels on every panel): [bitwidth_sweep.png](quantization/ptq/weight_only/results/bitwidth_sweep/bitwidth_sweep.png); regenerate the figure only with `python quantization/ptq/weight_only/bitwidth_sweep.py --plot-only`.
+
 [bitwidth_sweep.py](quantization/ptq/weight_only/bitwidth_sweep.py) applies the same weight-only integer scheme with 32, 24, 20 and 16 bits, then every width from 15 down to 2 (validation only; 8 bits reproduces the saved INT8 results exactly). The 16-bit float formats FP16 and BF16 are added for reference. Plot and full table (every bit width, with 95% bootstrap CIs): [results/bitwidth_sweep/](quantization/ptq/weight_only/results/bitwidth_sweep/).
 
 | Bits | Weight error, per-channel / per-tensor | Macro F1, per-channel | Macro F1, per-tensor | Identical to FP32, per-channel / per-tensor |
@@ -183,7 +193,7 @@ FP32, weight-only and static PTQ were measured in one session; QAT was re-measur
 
 From 32 down to 16 bits nothing changes: the predictions are 100% identical to FP32, because an FP32 weight carries only 24 bits of precision, and at 16 bits the rounding error is at most 0.014%. Between 15 and 9 bits a few images (at most 1.5%) change class, in both directions, and every metric stays at the FP32 level. Each bit removed doubles the weight error. At 8 and 7 bits the error (1–7%) stays within what the network tolerates, and macro F1 stays within the FP32 confidence interval. From 6 bits down, performance degrades, and it collapses at 4 bits: per-channel macro F1 falls to 37, and per-tensor ends up predicting "nv" for every image. That gives 66.45% accuracy (the share of nv in the validation set) but macro F1 11.4 and melanoma recall 0. Accuracy alone hides this collapse, which is why macro F1 and melanoma recall are the main metrics. Per-channel scales hold up about one bit longer than per-tensor scales.
 
-## 8. Structured pruning (FP32)
+## 8. Structured pruning: filters (FP32)
 
 [pruning/structured/filter/prune.py](pruning/structured/filter/prune.py) removes whole filters (output channels) from the convolutions, so the layers become physically smaller. Weights stay FP32; there is no quantization and no unstructured pruning. Data roles: train split = fine-tuning; validation split = choosing ratios and epochs; the test set is not used.
 
@@ -304,11 +314,79 @@ Pruned − control above uses each model's selected epoch (CPU evaluation). At e
 - **No speed, memory or energy gain.** PyTorch runs the zeros through dense kernels, so latency stays within 0.6% of FP32 at every ratio, peak RAM within +3%, and estimated energy within −4%, inside the ±5% noise of this estimate. The file is the same 44.8 MB. The only real saving is storage once compressed: 16.2 MB at 70% (2.6× smaller than FP32 compressed) and 7.2 MB at 90% (5.7×). A speed-up would need sparse kernels or hardware that skip zeros.
 - **Compared with structured pruning** (section 8): unstructured pruning keeps accuracy at far higher ratios (70–90% of weights against 10% of filters) but gives no speed-up, whereas structured pruning is 1.07× faster at 10% and 1.6× at 40%, at the cost of accuracy. Compared with INT8 QAT (section 7), which is 7.5× faster and 4× smaller with no loss, unstructured pruning only competes on compressed storage.
 
+## 10. Whole-block pruning (FP32)
+
+Instead of thinning every layer, whole residual blocks (BasicBlocks) are removed, so the network gets shallower. Scripts: [rank_blocks.py](pruning/structured/whole_block/rank_blocks.py) (which blocks, in which order), [prune_blocks.py](pruning/structured/whole_block/prune_blocks.py) (remove, fine-tune, save), with the shared method in [block_scoring.py](pruning/structured/block_scoring.py). Data roles as in sections 8–9: the ranking and the fine-tuning use the train split only, the validation split picks the epoch, the test set is never loaded.
+
+**How a block-pruned model is made:**
+
+1. **Candidates.** Only the 5 blocks with an identity shortcut can be removed whole: `layer1.0`, `layer1.1`, `layer2.1`, `layer3.1`, `layer4.1`. The 3 other blocks (`layer2.0`, `layer3.0`, `layer4.0`) change the resolution and channel count, so the network would break without them. A removed block is replaced by `nn.Identity()`. This is exact: the block's input comes out of a ReLU (≥ 0), so `ReLU(x + 0) = x` (checked: logits identical).
+2. **Rank the blocks: greedy loss increase.** On a stratified subset of 2,000 training images, each remaining candidate is removed in turn, BatchNorm statistics are re-estimated on the subset, and the class-weighted cross-entropy is measured. The block whose removal raises the loss least is removed for good, and the search repeats on what is left. Order (subset seed 42): **`layer2.1`, `layer1.0`, `layer3.1`, `layer4.1`, `layer1.1`**. A second subset (seed 1) gives the same first, third and fourth block (`layer2.1`, `layer1.1`, `layer3.1`, `layer4.1`, `layer1.0`). Details and plots: [results/selection/](pruning/structured/whole_block/results/selection/), [results/report/](pruning/structured/whole_block/results/report/).
+3. **Remove the first k blocks** (k = 1 to 5), then **re-estimate BatchNorm** on 2,000 training images.
+4. **Fine-tune** with exactly the recipe of the other pruning methods and of the FP32 control (class-weighted cross-entropy, strong augmentation, Adam, batch 32, lr 1e-4 cosine, 10 epochs), keep the epoch with the best validation macro F1. **Seeds 42, 1 and 2 for every k** (the order stays the seed-42 one; seeds change only the fine-tuning).
+5. **Evaluate** with the shared CPU protocol (section 5): seed 42 in [results/evaluation/](pruning/structured/whole_block/results/evaluation/), seeds 1 and 2 in [results/evaluation_seeds/](pruning/structured/whole_block/results/evaluation_seeds/), each with FP32 and the matching controls re-measured in the same session.
+
+### Results (validation set, mean of 3 seeds)
+
+Speed-up, RAM and energy are against the FP32 model of the same session (seeds 1 and 2 session; the seed-42 session agrees within about 5%). Significant: paired bootstrap vs FP32, p < 0.05, counted over the three seeds. Pruned − control: macro F1 minus the control of the same seed (controls 72.65 / 73.19 / 70.98).
+
+| Blocks removed | Params | GMACs | Macro F1 before fine-tuning (raw / after BN re-estimation) | Macro F1 after fine-tuning, seeds 42 / 1 / 2 (mean) | Significant vs FP32 | Pruned − control (mean) | Melanoma recall (mean) | Speed-up, 1 / 4 threads | Size (MB) | Peak RAM | Energy |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 (FP32 baseline) | 11.18 M | 1.82 | – | 71.04 | – | – | 66.47 | 1.00× | 44.8 | – | – |
+| 1 (`layer2.1`) | 10.88 M (−3%) | 1.59 (−13%) | 53.6 / 59.5 | 71.15 / 74.70 / 70.00 (**71.95**) | 0 / 3 | −0.32 | 68.98 | 1.10× / 1.10× | 43.6 | −3% | −11% |
+| 2 (+`layer1.0`) | 10.81 M (−3%) | 1.36 (−25%) | 13.8 / 48.9 | 71.15 / 69.13 / 73.42 (**71.23**) | 0 / 3 | −1.04 | 71.48 | 1.25× / 1.22× | 43.3 | −6% | −23% |
+| 3 (+`layer3.1`) | 9.63 M (−14%) | 1.13 (−38%) | 11.4 / 40.1 | 67.82 / 67.29 / 66.85 (67.32) | 2 / 3 | −4.95 | 68.59 | 1.43× / 1.41× | 38.6 | −12% | −33% |
+| 4 (+`layer4.1`) | 4.91 M (−56%) | 0.90 (−51%) | 11.4 / 11.4 | 62.74 / 62.62 / 62.34 (62.57) | 3 / 3 | −9.71 | 69.37 | 1.81× / 1.75× | 19.7 | −35% | −41% |
+| 5 (+`layer1.1`) | 4.84 M (−57%) | 0.66 (−64%) | 11.4 / 11.4 | 54.77 / 56.60 / 52.82 (54.73) | 3 / 3 | −17.54 | 70.91 | 2.24× / 2.10× | 19.4 | −36% | −51% |
+
+- **1 or 2 blocks removed costs nothing.** Mean macro F1 71.95 and 71.23 vs 71.04 for FP32, not significant in any seed, and within the ±2-point seed spread of the control. 2 blocks is **1.25× faster** and uses an estimated 23% less energy. These are the best structured-pruning results: filter pruning reaches only 1.07× at no loss (section 8).
+- **From 3 blocks the loss is real:** −3.7 points vs FP32 (−5.0 vs control), significant in 2 of 3 seeds, the same in every seed. 4 and 5 blocks lose 8.5 and 16.3 points in every seed.
+- **Seeds were needed.** For 1 and 2 blocks a single seed ranges from 69.1 to 74.7; seed 42 alone (71.15 for both) was right on the mean by chance.
+- **Speed follows compute, not parameters.** The early blocks (`layer1.0`, `layer2.1`) run at high resolution: few parameters but many operations, so removing them speeds the model up while the file barely shrinks (43.3 MB at 2 blocks). The file halves only when `layer4.1` (4.7 M parameters, little compute) goes, at 4 blocks.
+- **BatchNorm re-estimation helps, fine-tuning is still essential.** Right after removal macro F1 falls to 54 (1 block) or to 11.4 (single-class collapse); re-estimating BatchNorm recovers part of it (59.5 at 1 block, 48.9 at 2) and fine-tuning the rest.
+
+## 11. Residual-branch pruning (FP32)
+
+The next step after whole blocks: remove only the **residual branch** of a block (its two 3×3 convolutions with their BatchNorms) and keep the shortcut. For an identity-shortcut block this is exactly whole-block removal. For the 3 downsampling blocks, the 1×1 projection shortcut (conv + BN) stays, followed by the block's ReLU, so these blocks become removable too. Scripts: [rank_branches.py](pruning/structured/residual_branch/rank_branches.py) and [prune_branches.py](pruning/structured/residual_branch/prune_branches.py), `mode="shortcut"` in [block_scoring.py](pruning/structured/block_scoring.py).
+
+**Method:** identical to section 10 (same greedy loss-increase ranking with BatchNorm re-estimation, same 2,000-image subsets, same fine-tuning and checks), but over all 8 blocks. Ranking order (subset seed 42): **`layer2.1`, `layer1.0`, `layer3.1`, `layer4.1`, `layer4.0`, `layer2.0`, `layer1.1`, `layer3.0`**. The 4 first are the same as for whole-block pruning, and the downsampling blocks come 5th, 6th and 8th (subset seed 1: Kendall τ = 0.36, same first block and same 3rd–6th). Exactness of the replacement, parameter and MAC counts were checked analytically for each k. Branches 1 to 8 removed, seed 42; CPU evaluation in [results/evaluation/](pruning/structured/residual_branch/results/evaluation/).
+
+| Branches removed | Params | GMACs | Macro F1 after fine-tuning | Change vs FP32 | Melanoma recall | Speed-up, 1 / 4 threads | Size (MB) | Energy |
+|---|---|---|---|---|---|---|---|---|
+| 1–4 | same model as 1–4 blocks (section 10) | | 72.53 / 70.65 / 67.14 / 62.67 | | | 1.10× – 1.83× | | |
+| 5 (+`layer4.0`) | 1.37 M (−88%) | 0.72 | 50.78 | −20.3 (significant) | 71.10 | 2.04× / 1.91× | 5.5 | −47% |
+| 6 (+`layer2.0`) | 1.15 M | 0.55 | 42.27 | −28.8 | 65.90 | 2.40× / 2.30× | 4.6 | −53% |
+| 7 (+`layer1.1`) | 1.07 M | 0.32 | 37.07 | −34.0 | 65.32 | 3.26× / 3.02× | 4.3 | −63% |
+| 8 (+`layer3.0`) | 0.19 M | 0.14 | 32.70 | −38.3 | 56.07 | 4.34× / 3.97× | 0.8 | −70% |
+
+- **For 1–4 branches it is the same model as whole-block pruning**, and the results match within 1.4 points (72.53 vs 71.15, 70.65 vs 71.15, 67.14 vs 67.82, 62.67 vs 62.74). The differences come from GPU non-determinism in training, even with the same seed: differences below about 1–2 points are noise.
+- **Removing a downsampling block's branch is very costly.** At 5 branches (`layer4.0`: 3.5 M parameters) the file falls to 5.5 MB and the model is 2× faster, but macro F1 drops to 50.8, worse than the 5th whole block (54.7). From 6 branches on the model is unusable. Before fine-tuning, the models with 5–8 branches removed collapse to a single class (macro F1 ≤ 11.4), even after BatchNorm re-estimation.
+- **Conclusion: residual-branch pruning adds nothing useful over whole-block pruning here.** It confirms that the downsampling blocks cannot be removed without a large loss. It was not repeated with seeds 1 and 2: k = 1–4 duplicates block pruning, and k ≥ 5 is far beyond the seed spread.
+
+## 12. All methods compared (validation set)
+
+Best setting of each method without a significant loss of macro F1 against FP32 (paired bootstrap, p < 0.05). Full tables with every setting, before/after fine-tuning and seed spread: [evaluation/tables/comparison_table.pdf](evaluation/tables/comparison_table.pdf) (LaTeX source generated by [make_comparison_table.py](evaluation/tables/make_comparison_table.py); rebuild with `cd evaluation/tables && python make_comparison_table.py && pdflatex -jobname=comparison_table preview.tex`).
+
+| Method | Best setting | Macro F1 (FP32 71.04) | Seeds | Speed-up, 1 thread | Size (MB) | Energy (estimate) | Extra training |
+|---|---|---|---|---|---|---|---|
+| Weight-only INT8 | per-channel | 71.03 | – | 1.00× | 11.3 (4×) | −2% (noise) | none |
+| Static PTQ INT8 | W8A8 | 70.72 | 3 calibrations | 7.47× | 11.3 (4×) | −87% | none (calibration) |
+| **QAT INT8** | W8A8 | **71.36** | 3 | **7.52×** | 11.3 (4×) | **−87%** | 10 epochs |
+| Unstructured pruning | 70% of weights zeroed | 74.02 | 3 | 1.00× | 44.8 (16.2 gzip) | 0% | 10 epochs |
+| Filter pruning | 10% of filters | 70.39 | 3 | 1.07× | 36.3 | −6% | 10 epochs |
+| **Whole-block pruning** | 2 blocks | **71.23** | 3 | **1.25×** | 43.3 | −23% | 10 epochs |
+| Residual-branch pruning | = whole-block for 1–4; ≥ 5 fails | – | 1 | – | – | – | 10 epochs |
+
+- **Quantization is the far better single technique on this CPU:** INT8 QAT (or static PTQ, with no training at all) is 7.5× faster, 4× smaller and uses an estimated 87% less energy, at the FP32 macro F1.
+- **The best pruning method is whole-block pruning (2 blocks):** 1.25× faster at no loss. Unstructured pruning keeps or even raises accuracy but gives no speed or energy gain (dense kernels); filter pruning gains little before it loses accuracy.
+- **They can be combined.** Every pruned model keeps the quantizable architecture (`torchvision.models.quantization.resnet18`), so 2 blocks removed + INT8 QAT is the natural next candidate.
+- **Limits.** All numbers are on the validation split, which was also used to pick epochs (slightly optimistic). The fine-tuning length (10 epochs) was fixed for every method, not tuned, and many heavy-pruning runs were still improving at epoch 10, so their losses may be overestimated. Energy is estimated from run time (no power counter).
+
 ## Next steps
 
-- Paired bootstrap of each pruned model against its control (inference only), to give pruned − control a confidence interval (the "not available" cells of comparison 3).
-- Quantize the pruned models to combine both techniques: filter pruning + static INT8 PTQ for speed (no extra training needed), unstructured sparsity + INT8 for compressed size.
-- Longer fine-tuning after structured pruning; iterative pruning (prune a little, fine-tune, repeat) instead of one-shot.
+- Longer fine-tuning (e.g. 30 epochs) for the borderline pruning settings (3 blocks, 20% filters), to check whether their loss is due to too short a fine-tuning.
+- Combine pruning and quantization: 2 blocks removed (or 3, if longer fine-tuning recovers it) + INT8 QAT / static PTQ.
+- Paired bootstrap of each pruned model against its control (inference only), to give pruned − control a confidence interval.
 - Confirm QAT's melanoma-recall gain on the test set (higher in all three seeds on validation, but its size depends on the seed: +4.0 to +8.7 points).
 - Once every model is final, evaluate all of them once on the held-out test set (`python evaluation/evaluate.py --split test`).
 
