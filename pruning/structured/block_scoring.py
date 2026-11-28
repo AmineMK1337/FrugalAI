@@ -7,7 +7,10 @@ Candidates: the 8 BasicBlocks, named "layer<i>.<j>".
   mode="identity" (stage 1): only the blocks whose shortcut is the identity (layer1.0, layer1.1, layer2.1, layer3.1,
       layer4.1). The block is replaced by nn.Identity. A BasicBlock computes relu(F(x) + x) and its input is
       non-negative (output of a ReLU or of the max pool), so the identity is exactly "drop F".
-  mode="shortcut" (stage 2): all 8 blocks, the block replaced by its shortcut only. Not implemented yet.
+  mode="shortcut" (stage 2): all 8 blocks, the residual branch F removed and the shortcut kept. An identity-shortcut
+      block becomes nn.Identity (as in stage 1); a downsampling block becomes nn.Sequential(downsample conv,
+      downsample BatchNorm, ReLU), i.e. relu(S(x)): exactly the block with F = 0. That Sequential is the
+      Conv2d-BatchNorm2d-ReLU form evaluate.py fuses.
 
 Ranking subset: SUBSET_SIZE train images, stratified by diagnosis: proportional to the train split, at least
 MIN_PER_CLASS per class (all images if a class has fewer), the largest class (nv) absorbs the difference. Drawn with a
@@ -81,7 +84,14 @@ def replace_block(model, name, mode):
             raise sp.CheckFailed(f"{name} has a downsample shortcut: it cannot be replaced by the identity")
         set_block(model, name, nn.Identity())
     elif mode == "shortcut":
-        raise NotImplementedError("residual-branch pruning (stage 2)")
+        block = get_block(model, name)
+        if block.downsample is None:
+            set_block(model, name, nn.Identity())
+        else:
+            conv, bn = block.downsample[0], block.downsample[1]
+            if not isinstance(conv, nn.Conv2d) or not isinstance(bn, nn.BatchNorm2d) or len(block.downsample) != 2:
+                raise sp.CheckFailed(f"{name}: unexpected downsample {block.downsample}")
+            set_block(model, name, nn.Sequential(conv, bn, nn.ReLU()))
     else:
         raise ValueError(mode)
     return model
@@ -225,9 +235,9 @@ def greedy_ranking(model, names, batches, criterion, mode, log=print):
 
 
 @torch.no_grad()
-def exactness_check(model, names, x):
-    """Per identity block: max |logits(block -> nn.Identity) - logits(original, bn2 weight and bias = 0)|, and the
-    smallest value entering the block (must be >= 0 for relu(x) = x)."""
+def exactness_check(model, names, x, mode="identity"):
+    """Per block: max |logits(block replaced) - logits(original, bn2 weight and bias = 0)|, and the smallest value
+    entering the block (must be >= 0 for an identity replacement: relu(x) = x)."""
     model = copy.deepcopy(model).eval()
     smallest = {}
     hooks = [get_block(model, n).register_forward_pre_hook(
@@ -240,7 +250,9 @@ def exactness_check(model, names, x):
         zeroed = copy.deepcopy(model)
         get_block(zeroed, name).bn2.weight.zero_()
         get_block(zeroed, name).bn2.bias.zero_()
-        result[name] = {"max_abs_logit_difference": float((pruned_copy(model, [name], "identity")(x)
+        result[name] = {"max_abs_logit_difference": float((pruned_copy(model, [name], mode)(x)
                                                            - zeroed(x)).abs().max()),
-                        "min_block_input": smallest[name]}
+                        "min_block_input": smallest[name],
+                        "replacement": "identity" if get_block(model, name).downsample is None
+                        else "downsample conv + BN + ReLU"}
     return result

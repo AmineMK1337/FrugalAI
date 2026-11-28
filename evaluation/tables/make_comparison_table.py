@@ -29,6 +29,8 @@ SRC = {
     "B": ROOT / "pruning/structured/whole_block/results/evaluation",
     "U": ROOT / "pruning/unstructured/results/evaluation",
     "QS": ROOT / "quantization/qat/results/evaluation_seeds",  # QAT seeds 42, 1, 2 (+ FP32), one session
+    "BS": ROOT / "pruning/structured/whole_block/results/evaluation_seeds",  # block pruning seeds 1, 2
+    "R": ROOT / "pruning/structured/residual_branch/results/evaluation",  # residual-branch pruning, seed 42
 }
 PTQ_SEEDS = ROOT / "quantization/ptq/static/results/validation_results.csv"
 STAGE1 = {"F": ROOT / "pruning/structured/filter/results/comparaison/stage1_cpu_validation.csv",
@@ -37,6 +39,12 @@ BLOCK_RUNS = ROOT / "pruning/structured/whole_block/results"
 SEEDS = (42, 1, 2)
 QAT_RUNS = ["qat", "qat_seed1", "qat_seed2"]  # training seeds 42, 1, 2
 BLOCK_ORDER = ["layer2.1", "layer1.0", "layer3.1", "layer4.1", "layer1.1"]
+BRANCH_ORDER = ["layer2.1", "layer1.0", "layer3.1", "layer4.1", "layer4.0", "layer2.0", "layer1.1", "layer3.0"]
+
+
+def block_runs(k):
+    """Block pruning, k blocks: seed 42 from the first session, seeds 1 and 2 from the second."""
+    return [("B", f"blocks{k}_seed42"), ("BS", f"blocks{k}_seed1"), ("BS", f"blocks{k}_seed2")]
 
 
 def read_csv(path):
@@ -88,13 +96,15 @@ PERF_KEYS = ["accuracy", "balanced_accuracy", "precision_macro", "specificity_ma
 class Model:
     """One table row: a single run, or the mean of several seeds (self.runs holds every run)."""
 
-    def __init__(self, session, base=None, multi=False, ptq=False, names=None):
+    def __init__(self, session=None, base=None, multi=False, ptq=False, names=None, pairs=None):
         if ptq:  # efficiency measured on the saved (seed-42) model only; performance averaged over 3 calibrations
             seeds = ptq_seed_rows()
             self.runs = [dict(get(session, base), **{k: s[k] for k in PERF_KEYS}) for s in seeds]
             for run in self.runs[1:]:  # no paired-bootstrap p for calibration sets 1 and 2
                 for k in PERF_KEYS:
                     run[f"{k}_paired_bootstrap_p"] = ""
+        elif pairs:  # [(session, model)] across sessions; changes vs FP32 are each session's own
+            self.runs = [get(s, n) for s, n in pairs]
         elif names:
             self.runs = [get(session, n) for n in names]
         elif multi:
@@ -228,6 +238,9 @@ def table_variants():
         ("Block pruning", "Whole residual blocks replaced by identity: shallower network.",
          "Removed in a greedy order: " + ", ".join(f"\\texttt{{{b}}}" for b in BLOCK_ORDER) + " (1 to 5 blocks); "
          "BatchNorm re-estimated on 2{,}000 training images before fine-tuning.", "10 ep."),
+        ("Residual-branch pruning", "The two convolutions of a block removed, its shortcut kept (for the 3 downsampling blocks, the $1{\\times}1$ projection + ReLU stays).",
+         "Same greedy ranking as block pruning, over all 8 blocks: " + ", ".join(f"\\texttt{{{b}}}" for b in BRANCH_ORDER)
+         + ". For 1--4 branches the model is identical to block pruning, so only 5--8 are reported.", "10 ep."),
     ]
     out = ["% ---------------------------------------------------------------- Table: variants",
            "\\begin{table}[htbp]", "\\centering",
@@ -286,7 +299,10 @@ GROUPS = [
          "method") for r in (10, 20, 30, 40)]),
     ("Block pruning (residual blocks removed), after fine-tuning", [
         (f"{k} block{'s' if k > 1 else ''} ({'+' if k > 1 else ''}\\texttt{{{BLOCK_ORDER[k - 1]}}})",
-         Model("B", f"blocks{k}_seed42"), "method") for k in range(1, 6)]),
+         Model(pairs=block_runs(k)), "method") for k in range(1, 6)]),
+    ("Residual-branch pruning (branch removed, shortcut kept), after fine-tuning$^{c}$", [
+        (f"{k} branches (+\\texttt{{{BRANCH_ORDER[k - 1]}}})", Model("R", f"branches{k}_seed42"), "method")
+        for k in range(5, 9)]),
 ]
 
 
@@ -374,6 +390,7 @@ def table_main():
     w("\\item[b] Zeros are still stored and computed, hence no gain in size or speed. Non-zero parameters: "
       + "/".join(f"{nz[s]:.2f}" for s in (30, 50, 70, 90)) + "\\,M; gzip-compressed file: "
       + "/".join(f"{gz[s]:.1f}" for s in (30, 50, 70, 90)) + f"\\,MB (FP32: {gz_fp32:.1f}\\,MB).")
+    w("\\item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. One seed (42).")
     w("\\item[] Pruned models and the control keep the fine-tuning epoch with the best validation macro F1, so their "
       "scores are slightly optimistic. The test split has not been used.")
     w("\\end{tablenotes}")
@@ -390,6 +407,9 @@ def before_rows():
     for k in range(1, 6):
         for r in read_csv(BLOCK_RUNS / f"blocks{k}_seed42" / "metrics.csv"):
             blocks[(k, r["stage"])] = r
+    for k in range(5, 9):
+        for r in read_csv(BLOCK_RUNS.parents[1] / "residual_branch/results" / f"branches{k}_seed42" / "metrics.csv"):
+            blocks[("branch", k, r["stage"])] = r
     return stage1, blocks
 
 
@@ -418,8 +438,14 @@ def table_before_after():
         (f"{k} block{'s' if k > 1 else ''}",
          [("Pruned, not fine-tuned", blocks[(k, "raw")], False),
           ("+ BatchNorm re-estimated", blocks[(k, "bn_recalibrated")], False),
-          (ref, get("B", f"blocks{k}_seed42"), False)])
+          (ref, Model(pairs=block_runs(k)).row, True)])
         for k in range(1, 6)]))
+    groups.append(("Residual-branch pruning (1--4 branches = block pruning)", [
+        (f"{k} branches",
+         [("Pruned, not fine-tuned", blocks[("branch", k, "raw")], False),
+          ("+ BatchNorm re-estimated", blocks[("branch", k, "bn_recalibrated")], False),
+          (ref, get("R", f"branches{k}_seed42"), False)])
+        for k in range(5, 9)]))
 
     out = []
     w = out.append
@@ -471,7 +497,7 @@ def table_before_after():
     w(f"\\item[{COLLAPSE}] Collapsed model: it predicts (almost) a single class for every image, so balanced "
       "accuracy $\\approx$ 1/7 = 14.3\\% and melanoma recall = 0. Accuracy stays near 66\\% only because "
       "\\textit{nv} is 66\\% of the images.")
-    w("\\item Block-pruning rows before fine-tuning were evaluated on the training GPU (not fused); all other rows "
+    w("\\item Block- and branch-pruning rows before fine-tuning were evaluated on the training GPU (not fused); all other rows "
       "on CPU with the protocol of Table~\\ref{tab:compression-comparison}.")
     w("\\end{tablenotes}")
     w("\\end{threeparttable}")
@@ -500,6 +526,8 @@ def table_seeds():
         ("QAT (W8A8)", [get("QS", n) for n in QAT_RUNS], None),
         ("Unstructured pruning, 70\\% zeroed", [get("U", f"sparse70_seed{s}") for s in SEEDS], control),
         ("Filter pruning, 10\\% of filters", [get("F", f"pruned10_seed{s}") for s in SEEDS], control),
+        *[(f"Block pruning, {k} block{'s' if k > 1 else ''}", [get(*r) for r in block_runs(k)], control)
+          for k in range(1, 6)],
     ]
     out = []
     w = out.append
@@ -512,7 +540,7 @@ def table_seeds():
       "of pruning alone.}")
     w("\\label{tab:seed-robustness}")
     w("\\footnotesize")
-    w("\\setlength{\\tabcolsep}{2.8pt}")
+    w("\\setlength{\\tabcolsep}{2.6pt}")
     w("\\begin{tabular}{@{}l" + "c" * len(SEED_PERF) + "c@{}}")
     w("\\toprule")
     heads = (["\\textbf{Model}"] + [f"\\makecell{{{h}}}" for _, h in SEED_PERF]

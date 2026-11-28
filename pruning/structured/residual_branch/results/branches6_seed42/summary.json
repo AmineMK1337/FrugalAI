@@ -1,0 +1,131 @@
+{
+  "run": "branches6_seed42",
+  "k": 6,
+  "seed": 42,
+  "start": "recal",
+  "removed_branches": [
+    "layer2.1",
+    "layer1.0",
+    "layer3.1",
+    "layer4.1",
+    "layer4.0",
+    "layer2.0"
+  ],
+  "params_before": 11180103,
+  "params_after": 1146695,
+  "param_reduction_pct": 89.7434308073906,
+  "params_removed_analytic": 10033408,
+  "gmacs_before": 1.820915719,
+  "gmacs_after": 0.546871815,
+  "gmac_reduction_pct": 69.96720884477135,
+  "gmacs_removed_analytic": 1.271660544,
+  "settings": {
+    "checkpoint": "resnet18_finetunning/results/strong_cosine25_resnet18/resnet18_baseline.pth",
+    "config": "configs/strong_cosine25.yaml",
+    "model": "torchvision.models.quantization.resnet18(weights=None, quantize=False, num_classes=7), strict load",
+    "pruning": "residual branch of the first k BasicBlocks of the greedy order removed, shortcut kept (identity -> nn.Identity, downsample -> Sequential(conv, BN, ReLU))",
+    "removal_order": [
+      "layer2.1",
+      "layer1.0",
+      "layer3.1",
+      "layer4.1",
+      "layer4.0",
+      "layer2.0",
+      "layer1.1",
+      "layer3.0"
+    ],
+    "ranking": "pruning/structured/residual_branch/results/selection/ranking_seed42.csv",
+    "bn_recalibration": {
+      "subset": "pruning/structured/residual_branch/results/selection/subset_seed42.csv",
+      "images": 2000,
+      "batch_size": 32,
+      "leakage_check": {
+        "images": 2000,
+        "unique_images": 2000,
+        "not_in_train_partition": 0,
+        "sharing_a_validation_or_test_lesion": 0
+      },
+      "method": "reset every BatchNorm, momentum=None (cumulative average), train-mode forward passes without gradients, momentum restored"
+    },
+    "fine_tuning": {
+      "epochs": 10,
+      "optimizer": "Adam",
+      "lr": 0.0001,
+      "schedule": "CosineAnnealingLR(T_max=10), stepped per epoch",
+      "batch_size": 32,
+      "augmentation": "strong",
+      "loss": "CrossEntropyLoss, balanced class weights from the train split",
+      "start": "BN-recalibrated model (filter pruning starts from the raw pruned model)"
+    },
+    "selection": "best validation macro F1 epoch (first maximum); epoch 10 also reported",
+    "torch": "2.12.0+cu126",
+    "torch_pruning": "1.6.1",
+    "gpu": "NVIDIA A40-24Q",
+    "sha256_protected": {
+      "/home/salma/FrugalAI/resnet18_finetunning/results/strong_cosine25_resnet18/resnet18_baseline.pth": "1233528ddb3f0ebab9eeae6dae36acbc98292cc9aa34dadb7e553d5852077927",
+      "/home/salma/FrugalAI/resnet18_finetunning/splits/ham10000_splits.csv": "d7b17a1900f233db66a2e76d66eea333863404c53ea4fa2c154dbecd6cfe4f82",
+      "/home/salma/FrugalAI/resnet18_finetunning/configs/strong_cosine25.yaml": "da7f6b852cd0d4a6d7715ee26a768c614f7cab1b14af562546360a9f4409f73e"
+    }
+  },
+  "fused_vs_unfused_max_abs_logit_difference": {
+    "raw": 9.685754776000977e-08,
+    "recal": 2.384185791015625e-07,
+    "selected": 3.039836883544922e-06,
+    "epoch10": 1.430511474609375e-06
+  },
+  "raw": {
+    "accuracy": 0.664490861618799,
+    "balanced_accuracy": 0.14285714285714285,
+    "precision_macro": 0.09492726594554271,
+    "recall_macro": 0.14285714285714285,
+    "specificity_macro": 0.8571428571428571,
+    "f1_macro": 0.11406162464985994,
+    "auc_macro": 0.5044402813072246,
+    "melanoma_recall": 0.0,
+    "identical_to_fp32_pct": 62.33681462140992,
+    "val_loss": 1.95969557762146
+  },
+  "recal": {
+    "accuracy": 0.664490861618799,
+    "balanced_accuracy": 0.14285714285714285,
+    "precision_macro": 0.09492726594554271,
+    "recall_macro": 0.14285714285714285,
+    "specificity_macro": 0.8571428571428571,
+    "f1_macro": 0.11406162464985994,
+    "auc_macro": 0.5939024383953393,
+    "melanoma_recall": 0.0,
+    "identical_to_fp32_pct": 62.33681462140992,
+    "val_loss": 1.948472023010254
+  },
+  "selected_epoch": 7,
+  "selected": {
+    "accuracy": 0.5842036553524804,
+    "balanced_accuracy": 0.5217479062963141,
+    "precision_macro": 0.3947246145585832,
+    "recall_macro": 0.5217479062963141,
+    "specificity_macro": 0.9298160164890816,
+    "f1_macro": 0.4227083474614806,
+    "auc_macro": 0.8567293796759724,
+    "melanoma_recall": 0.6589595375722543,
+    "identical_to_fp32_pct": 59.07310704960835,
+    "val_loss": 1.4557418823242188
+  },
+  "epoch10": {
+    "accuracy": 0.5881201044386423,
+    "balanced_accuracy": 0.505009509946845,
+    "precision_macro": 0.3805674142694235,
+    "recall_macro": 0.505009509946845,
+    "specificity_macro": 0.9298788483984202,
+    "f1_macro": 0.41049460941500804,
+    "auc_macro": 0.8615414549360144,
+    "melanoma_recall": 0.6763005780346821,
+    "identical_to_fp32_pct": 60.18276762402088,
+    "val_loss": 1.424833059310913
+  },
+  "files": {
+    "raw": "pruning/structured/residual_branch/models/branches6_seed42_raw.pt",
+    "recal": "pruning/structured/residual_branch/models/branches6_seed42_recal.pt",
+    "selected": "pruning/structured/residual_branch/models/branches6_seed42_selected.pt",
+    "epoch10": "pruning/structured/residual_branch/models/branches6_seed42_epoch10.pt"
+  }
+}

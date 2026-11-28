@@ -1,0 +1,173 @@
+{
+  "split": "validation",
+  "n_images": 1532,
+  "classes": [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "vasc"
+  ],
+  "device": "cpu",
+  "format": "fused + TorchScript",
+  "format_details": {
+    "fp32": "weights in torchvision.models.quantization.resnet18 (quantize=False), fuse_model(), torch.jit.trace",
+    "weight_only_per_channel": "dequantized to FP32, then as fp32",
+    "weight_only_per_tensor": "dequantized to FP32, then as fp32",
+    "ptq_static": "saved fused INT8 TorchScript (torch.jit.script), loaded as is",
+    "qat": "saved fused INT8 TorchScript (torch.jit.script), loaded as is",
+    "pruned / control": "whole saved FP32 module (pruning/structured/filter/models), fuse_model(), torch.jit.trace",
+    "sparse": "whole saved FP32 module with exact zeros (pruning/unstructured/models), fuse_model(), torch.jit.trace; dense kernels",
+    "blocks": "whole saved FP32 module, removed blocks are nn.Identity (pruning/structured/whole_block/models), fuse_model() + Conv-BN(-ReLU) Sequential fusion, torch.jit.trace"
+  },
+  "models": [
+    "fp32",
+    "control_seed1",
+    "control_seed2",
+    "blocks1_seed1",
+    "blocks1_seed2",
+    "blocks2_seed1",
+    "blocks2_seed2",
+    "blocks3_seed1",
+    "blocks3_seed2",
+    "blocks4_seed1",
+    "blocks4_seed2",
+    "blocks5_seed1",
+    "blocks5_seed2"
+  ],
+  "fused_vs_unfused_check": [
+    {
+      "model": "fp32",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.47955322265625e-05,
+      "max_abs_probability_difference": 5.245208740234375e-06
+    },
+    {
+      "model": "control_seed1",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.956390380859375e-05,
+      "max_abs_probability_difference": 3.3974647521972656e-06
+    },
+    {
+      "model": "control_seed2",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.5987625122070312e-05,
+      "max_abs_probability_difference": 3.337860107421875e-06
+    },
+    {
+      "model": "blocks1_seed1",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.811981201171875e-05,
+      "max_abs_probability_difference": 3.427267074584961e-06
+    },
+    {
+      "model": "blocks1_seed2",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.9073486328125e-05,
+      "max_abs_probability_difference": 3.069639205932617e-06
+    },
+    {
+      "model": "blocks2_seed1",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.33514404296875e-05,
+      "max_abs_probability_difference": 3.2782554626464844e-06
+    },
+    {
+      "model": "blocks2_seed2",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.52587890625e-05,
+      "max_abs_probability_difference": 2.562999725341797e-06
+    },
+    {
+      "model": "blocks3_seed1",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.239776611328125e-05,
+      "max_abs_probability_difference": 3.4570693969726562e-06
+    },
+    {
+      "model": "blocks3_seed2",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.9073486328125e-05,
+      "max_abs_probability_difference": 2.562999725341797e-06
+    },
+    {
+      "model": "blocks4_seed1",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.5762786865234375e-06,
+      "max_abs_probability_difference": 9.5367431640625e-07
+    },
+    {
+      "model": "blocks4_seed2",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.814697265625e-06,
+      "max_abs_probability_difference": 9.5367431640625e-07
+    },
+    {
+      "model": "blocks5_seed1",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 4.172325134277344e-06,
+      "max_abs_probability_difference": 9.5367431640625e-07
+    },
+    {
+      "model": "blocks5_seed2",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 4.76837158203125e-06,
+      "max_abs_probability_difference": 1.1920928955078125e-06
+    }
+  ],
+  "cpu": "Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz",
+  "logical_cpus": 32,
+  "threads": [
+    1,
+    4
+  ],
+  "threads_main": 1,
+  "interop_threads": 1,
+  "repeats": 3,
+  "warmup_runs": 30,
+  "latency_runs": 200,
+  "throughput_batch_size": 32,
+  "peak_memory": "psutil RSS, sampled every 1 ms during load + warm-up",
+  "energy_threads": 1,
+  "energy_min_seconds": 60,
+  "bootstrap_resamples": 1000,
+  "bootstrap_seed": 0,
+  "quantized_engine": "x86",
+  "flops_counted_on": "fused FP32 architecture, for every model",
+  "torch": "2.12.0+cu126",
+  "python": "3.11.6",
+  "country_for_co2e": "TUN",
+  "date_utc": "2026-11-28T18:53:16+00:00",
+  "sha256": {
+    "fp32": "1233528ddb3f0ebab9eeae6dae36acbc98292cc9aa34dadb7e553d5852077927",
+    "control_seed1": "66a43682c870cfb6019122b8ba7e5a1e940392bf11904a0cdce92c01e3408518",
+    "control_seed2": "086a61fd66c6958851258773ef095a8d986a2191d8ee9c065aaac49f86e46fd0",
+    "blocks1_seed1": "89c7d27b121e987ea33487b9dc64a01d51175cb3042528ceb8980e6bb22e6864",
+    "blocks1_seed2": "25706b52c7777f53dc01ef5783d4f851c60757a92702a3c5e3ba883f86a97aef",
+    "blocks2_seed1": "485bb380c80967e3a7f3e581a637010d1a8dfc9adee191cc399afa02043ac446",
+    "blocks2_seed2": "41c38b6b9aa097b619ca770107751c556d0947f4a98a7ccb0ba604bf88aa756b",
+    "blocks3_seed1": "a30f053164887efee5fc2a5367700674d5533bc2fd5cdf77bc34f62c780a90a0",
+    "blocks3_seed2": "d86bc878522d4239876173990d8e6ff7e377a2c6827db79205d37e6fb09c9046",
+    "blocks4_seed1": "61d92c99ba64c340040127180dfa3cbc5a2eb6389b626d3adf07e31c9316d6bd",
+    "blocks4_seed2": "4ffea7640bd10ebbf5683bd3f4fc823f3ff8c5680508d203e9731c9f9372d87d",
+    "blocks5_seed1": "4a53e4f5681b499752e85fa48bcf4ab8f3274726b618f4256a6eca148bb619b7",
+    "blocks5_seed2": "885b1248a003958dc5828c35f62c3c375441d2678d2a0c4ecd15518cd519167d",
+    "split_csv": "d7b17a1900f233db66a2e76d66eea333863404c53ea4fa2c154dbecd6cfe4f82",
+    "config": "da7f6b852cd0d4a6d7715ee26a768c614f7cab1b14af562546360a9f4409f73e"
+  }
+}

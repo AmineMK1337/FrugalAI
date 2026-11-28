@@ -74,6 +74,7 @@ QAT = ROOT / "quantization" / "qat"
 PRUNING = ROOT / "pruning" / "structured" / "filter"
 UNSTRUCTURED = ROOT / "pruning" / "unstructured"
 WHOLE_BLOCK = ROOT / "pruning" / "structured" / "whole_block"
+RESIDUAL_BRANCH = ROOT / "pruning" / "structured" / "residual_branch"
 RESULTS = HERE / "results"
 sys.path[:0] = [str(PROJECT / "src"), str(WEIGHT_ONLY)]
 LAUNCH_DIR = Path.cwd()  # relative --results-dir is taken from where the script is launched
@@ -193,6 +194,12 @@ for _path in sorted((WHOLE_BLOCK / "models").glob("blocks*_selected.pt")):  # bl
         state=None, module=saved_module(_path), unfused=saved_module(_path), file=_path,
         note=f"FP32, whole-block pruning ({_name[6:].split('_')[0]} identity-shortcut BasicBlock(s) removed), "
              "best validation macro F1 epoch")
+for _path in sorted((RESIDUAL_BRANCH / "models").glob("branches*_selected.pt")):  # branches<k>_seed<s>[_rawstart]
+    _name = _path.name[:-len("_selected.pt")]
+    MODELS[_name] = dict(
+        state=None, module=saved_module(_path), unfused=saved_module(_path), file=_path,
+        note=f"FP32, residual-branch pruning ({_name[8:].split('_')[0]} residual branch(es) removed, shortcuts kept), "
+             "best validation macro F1 epoch")
 
 def export_torchscript(workdir):
     """Path of each model's fused TorchScript file. Static PTQ and QAT already are one; the others are traced here."""
@@ -301,9 +308,10 @@ def check_against_earlier_results(overall):
     """Fusing changes only rounding, so performance must equal the results saved when the models were made
     (exactly for prediction-based metrics; AUC, which uses probabilities, up to 1e-4)."""
     tolerance = {m: 1e-9 for m in PERFORMANCE} | {"auc_macro": 1e-4}
-    for name in (n for n in MODELS if n.startswith(("pruned", "control", "sparse", "blocks"))):
+    for name in (n for n in MODELS if n.startswith(("pruned", "control", "sparse", "blocks", "branches"))):
         # saved by prune.py from GPU logits: a prediction near a tie may flip on the CPU, so allow 2 images
-        source = {"sparse": UNSTRUCTURED, "blocks": WHOLE_BLOCK}.get(name[:6], PRUNING)
+        source = RESIDUAL_BRANCH if name.startswith("branches") else \
+            {"sparse": UNSTRUCTURED, "blocks": WHOLE_BLOCK}.get(name[:6], PRUNING)
         saved = pd.read_csv(source / "results" / name / "metrics.csv")
         saved = saved[saved["stage"].str.startswith("selected")].iloc[0]
         diff = abs(overall[name]["accuracy"] - saved["accuracy"]) * overall[name]["n_images"]

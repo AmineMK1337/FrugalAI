@@ -37,6 +37,8 @@ SPARSE_HATCHES = {30: "..", 50: "oo", 70: "\\\\", 90: "++"}
 PRUNED_HATCHES = {10: "..", 20: "//", 30: "xx", 40: "\\\\"}
 BLOCK_COLORS = {1: "#c9c2f2", 2: "#a195e8", 3: "#7a68dc", 4: "#5544b8", 5: "#352a7d"}  # whole-block, k removed
 BLOCK_HATCHES = {1: "..", 2: "//", 3: "xx", 4: "\\\\", 5: "++"}
+BRANCH_COLORS = {1: "#bfe3ea", 2: "#93cfdb", 3: "#66bacb", 4: "#3fa2b6", 5: "#2b8a9d", 6: "#1f7183",
+                 7: "#165868", 8: "#0e3f4c"}  # residual-branch pruning, k branches removed (light to dark)
 
 
 def add_style(model):
@@ -61,6 +63,13 @@ def add_style(model):
         seed = seed.split("_")[0]
         STYLE[model] = dict(label=f"Whole-block, {k} block{'s' if k > 1 else ''} removed (seed {seed}{extra})",
                             short=f"Blocks\nk={k} s{seed}{extra}", color=BLOCK_COLORS.get(k, "#5544b8"),
+                            hatch=BLOCK_HATCHES.get(k, "//"))
+    elif model.startswith("branches"):
+        k = int(model[len("branches"):].split("_")[0])
+        extra = " raw start" if model.endswith("_rawstart") else ""
+        seed = seed.split("_")[0]
+        STYLE[model] = dict(label=f"Residual-branch, {k} branch{'es' if k > 1 else ''} removed (seed {seed}{extra})",
+                            short=f"Branches\nk={k} s{seed}{extra}", color=BRANCH_COLORS.get(k, "#1f7a8c"),
                             hatch=BLOCK_HATCHES.get(k, "//"))
     elif model.startswith("qat_seed"):
         STYLE[model] = dict(label=f"INT8 QAT (seed {seed})", short=f"INT8\nQAT s{seed}",
