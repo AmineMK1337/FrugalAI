@@ -106,20 +106,20 @@ Residual-branch pruning & The two convolutions of a block removed, its shortcut 
 \quad 5 blocks (+\texttt{layer1.1})$^{\dagger}$ & 70.1$^{\ast}$ & 61.5$^{\ast}$ & 52.5$^{\ast}$ & 94.4$^{\ast}$ & 54.7$^{\ast}$ & 91.5$^{\ast}$ & 70.9 & 19.40 & 2.31 & 4.84 & 1.33 & 23.0 & 2.26 & 7.2 & 143 & 50.6 & 1.71 & $-$50 & 0.96 \\
 \addlinespace[2pt]
 \multicolumn{20}{l}{\textit{Residual-branch pruning (branch removed, shortcut kept), after fine-tuning$^{c}$}} \\
-\quad 5 branches (+\texttt{layer4.0}) & 64.8$^{\ast}$ & 61.4$^{\ast}$ & 46.2$^{\ast}$ & 94.0$^{\ast}$ & 50.8$^{\ast}$ & 89.7$^{\ast}$ & 71.1 & 5.52 & 8.11 & 1.37 & 1.44 & 24.9 & 2.04 & 7.7 & 135 & 36.2 & 1.77 & $-$47 & 1.00 \\
-\quad 6 branches (+\texttt{layer2.0}) & 58.4$^{\ast}$ & 52.2$^{\ast}$ & 39.5$^{\ast}$ & 93.0$^{\ast}$ & 42.3$^{\ast}$ & 85.7$^{\ast}$ & 65.9 & 4.63 & 9.68 & 1.15 & 1.10 & 21.1 & 2.40 & 6.4 & 162 & 35.0 & 1.57 & $-$53 & 0.88 \\
-\quad 7 branches (+\texttt{layer1.1}) & 55.6$^{\ast}$ & 46.5$^{\ast}$ & 35.0$^{\ast}$ & 92.5$^{\ast}$ & 37.1$^{\ast}$ & 84.9$^{\ast}$ & 65.3 & 4.32 & 10.36 & 1.07 & 0.63 & 15.6 & 3.26 & 4.9 & 209 & 34.4 & 1.21 & $-$63 & 0.68 \\
-\quad 8 branches (+\texttt{layer3.0}) & 53.9$^{\ast}$ & 42.4$^{\ast}$ & 30.6$^{\ast}$ & 92.3$^{\ast}$ & 32.7$^{\ast}$ & 82.4$^{\ast}$ & 56.1$^{\ast}$ & \textbf{0.77} & \textbf{58.02} & \textbf{0.19} & \textbf{0.28} & 11.7 & 4.34 & 3.7 & 246 & \textbf{30.7} & 1.00 & $-$70 & 0.57 \\
+\quad 5 branches (+\texttt{layer4.0})$^{\dagger}$ & 64.3$^{\ast}$ & 60.3$^{\ast}$ & 45.6$^{\ast}$ & 93.9$^{\ast}$ & 49.8$^{\ast}$ & 89.4$^{\ast}$ & 72.4 & 5.52 & 8.11 & 1.37 & 1.44 & 24.7 & 2.06 & 7.7 & 137 & 36.7 & 1.77 & $-$48 & 1.00 \\
+\quad 6 branches (+\texttt{layer2.0})$^{\dagger}$ & 59.7$^{\ast}$ & 51.8$^{\ast}$ & 39.9$^{\ast}$ & 93.1$^{\ast}$ & 42.7$^{\ast}$ & 86.0$^{\ast}$ & 68.8 & 4.63 & 9.68 & 1.15 & 1.10 & 20.8 & 2.44 & 6.4 & 160 & 36.2 & 1.56 & $-$54 & 0.88 \\
+\quad 7 branches (+\texttt{layer1.1})$^{\dagger}$ & 56.1$^{\ast}$ & 47.3$^{\ast}$ & 35.5$^{\ast}$ & 92.6$^{\ast}$ & 37.6$^{\ast}$ & 84.5$^{\ast}$ & 68.0 & 4.32 & 10.36 & 1.07 & 0.63 & 15.6 & 3.25 & 4.9 & 206 & 34.4 & 1.23 & $-$64 & 0.69 \\
+\quad 8 branches (+\texttt{layer3.0})$^{\dagger}$ & 53.9$^{\ast}$ & 42.6$^{\ast}$ & 30.9$^{\ast}$ & 92.3$^{\ast}$ & 32.8$^{\ast}$ & 82.1$^{\ast}$ & 56.6 & \textbf{0.77} & \textbf{58.02} & \textbf{0.19} & \textbf{0.28} & 11.6 & 4.37 & 3.8 & 242 & \textbf{30.6} & 1.01 & $-$70 & 0.57 \\
 \bottomrule
 \end{tabular}
 \begin{tablenotes}[flushleft]
 \scriptsize
 \item \textit{How to read.} Bal.\ Acc.\ = macro recall; Mel.\ Rec.\ = melanoma recall. 95\% CIs are about $\pm$4 points on macro F1, so 1--2 point differences without $^{\ast}$ are not meaningful. For averaged rows ($^{\dagger}$), $^{\ast}$ means significant in all 3 runs in the same direction; per-run spread is in Table~\ref{tab:seed-robustness}. Static PTQ efficiency is measured on the seed-42 model (the 3 calibrations give the same architecture).
-\item \textit{Speed.} Lat.: batch 1, median of 200 runs (30 warm-up), median of 3 interleaved repeats, at 1 thread (1T) and 4 threads (4T). Thr.: batch 32. Peak RAM: memory increase while loading and warming up. GFLOPs are counted on the FP32 graph for every model (INT8 runs the same operations in INT8). Models were timed in 7 sessions and FP32 latency varied from 50.7 to 54.0\,ms between them, so speed-up and $\Delta$Energy are computed against the FP32 model timed in the same session: compare those rather than absolute latencies.
+\item \textit{Speed.} Lat.: batch 1, median of 200 runs (30 warm-up), median of 3 interleaved repeats, at 1 thread (1T) and 4 threads (4T). Thr.: batch 32. Peak RAM: memory increase while loading and warming up. GFLOPs are counted on the FP32 graph for every model (INT8 runs the same operations in INT8). Models were timed in 8 sessions and FP32 latency varied from 50.7 to 54.0\,ms between them, so speed-up and $\Delta$Energy are computed against the FP32 model timed in the same session: compare those rather than absolute latencies.
 \item \textit{Environment.} Per 1{,}000 images at 1 thread. Energy is a CodeCarbon estimate (no hardware power counter; about 250\,W per active thread assumed), so it follows run time; differences below about 5\% are noise. CO$_2$e: Tunisian grid, 564\,g\,CO$_2$e/kWh.
 \item[a] Weights are INT8 on disk only; they are converted back to FP32 when loaded, so speed and energy do not change (by design).
 \item[b] Zeros are still stored and computed, hence no gain in size or speed. Non-zero parameters: 7.83/5.59/3.36/1.13\,M; gzip-compressed file: 32.0/24.3/16.2/7.2\,MB (FP32: 41.6\,MB).
-\item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. One seed (42).
+\item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. Mean of 3 seeds (42, 1, 2).
 \item[] Pruned models and the control keep the fine-tuning epoch with the best validation macro F1, so their scores are slightly optimistic. The test split has not been used.
 \end{tablenotes}
 \end{threeparttable}
@@ -190,19 +190,19 @@ FP32 control & Fine-tuned (10 ep.)$^{\dagger}$ & \textbf{82.4} & \textbf{73.0} &
 \multicolumn{10}{@{}l}{\textit{Residual-branch pruning (1--4 branches = block pruning)}} \\
 \quad 5 branches & Pruned, not fine-tuned$^{\ddagger}$ & 66.3 & 14.2 & 9.5 & 85.7 & 11.4 & 51.9 & 0.0 & $-$59.7 \\
  & + BatchNorm re-estimated$^{\ddagger}$ & 66.4 & 14.3 & 9.5 & 85.7 & 11.4 & 51.9 & 0.0 & $-$59.6 \\
- & Fine-tuned (10 ep.) & \textbf{64.8} & \textbf{61.4} & \textbf{46.2} & \textbf{94.0} & \textbf{50.8} & \textbf{89.7} & \textbf{71.1} & \textbf{$-$20.3} \\
+ & Fine-tuned (10 ep.)$^{\dagger}$ & \textbf{64.3} & \textbf{60.3} & \textbf{45.6} & \textbf{93.9} & \textbf{49.8} & \textbf{89.4} & \textbf{72.4} & \textbf{$-$21.2} \\
 \addlinespace[2pt]
 \quad 6 branches & Pruned, not fine-tuned$^{\ddagger}$ & 66.4 & 14.3 & 9.5 & 85.7 & 11.4 & 50.4 & 0.0 & $-$59.6 \\
  & + BatchNorm re-estimated$^{\ddagger}$ & 66.4 & 14.3 & 9.5 & 85.7 & 11.4 & 59.4 & 0.0 & $-$59.6 \\
- & Fine-tuned (10 ep.) & \textbf{58.4} & \textbf{52.2} & \textbf{39.5} & \textbf{93.0} & \textbf{42.3} & \textbf{85.7} & \textbf{65.9} & \textbf{$-$28.8} \\
+ & Fine-tuned (10 ep.)$^{\dagger}$ & \textbf{59.7} & \textbf{51.8} & \textbf{39.9} & \textbf{93.1} & \textbf{42.7} & \textbf{86.0} & \textbf{68.8} & \textbf{$-$28.4} \\
 \addlinespace[2pt]
 \quad 7 branches & Pruned, not fine-tuned$^{\ddagger}$ & 66.4 & 14.3 & 9.5 & 85.7 & 11.4 & 48.8 & 0.0 & $-$59.6 \\
  & + BatchNorm re-estimated$^{\ddagger}$ & 66.4 & 14.3 & 9.5 & 85.7 & 11.4 & 55.7 & 0.0 & $-$59.6 \\
- & Fine-tuned (10 ep.) & \textbf{55.6} & \textbf{46.5} & \textbf{35.0} & \textbf{92.5} & \textbf{37.1} & \textbf{84.9} & \textbf{65.3} & \textbf{$-$34.0} \\
+ & Fine-tuned (10 ep.)$^{\dagger}$ & \textbf{56.1} & \textbf{47.3} & \textbf{35.5} & \textbf{92.6} & \textbf{37.6} & \textbf{84.5} & \textbf{68.0} & \textbf{$-$33.4} \\
 \addlinespace[2pt]
 \quad 8 branches & Pruned, not fine-tuned$^{\ddagger}$ & 28.9 & 11.3 & 7.7 & 82.2 & 7.3 & 51.6 & 0.0 & $-$63.7 \\
  & + BatchNorm re-estimated$^{\ddagger}$ & 66.4 & 14.3 & 9.5 & 85.7 & 11.4 & 54.4 & 0.0 & $-$59.6 \\
- & Fine-tuned (10 ep.) & \textbf{53.9} & \textbf{42.4} & \textbf{30.6} & \textbf{92.3} & \textbf{32.7} & \textbf{82.4} & \textbf{56.1} & \textbf{$-$38.3} \\
+ & Fine-tuned (10 ep.)$^{\dagger}$ & \textbf{53.9} & \textbf{42.6} & \textbf{30.9} & \textbf{92.3} & \textbf{32.8} & \textbf{82.1} & \textbf{56.6} & \textbf{$-$38.2} \\
 \bottomrule
 \end{tabular}
 \begin{tablenotes}[flushleft]
@@ -236,6 +236,10 @@ Block pruning, 2 blocks & 81.3\,{\tiny$\pm$\,0.8} & 72.6\,{\tiny$\pm$\,2.5} & 71
 Block pruning, 3 blocks & 78.3\,{\tiny$\pm$\,0.9} & 71.1\,{\tiny$\pm$\,0.4} & 65.0\,{\tiny$\pm$\,1.0} & 95.7\,{\tiny$\pm$\,0.1} & 67.3\,{\tiny$\pm$\,0.5} & 95.3\,{\tiny$\pm$\,0.2} & 68.6\,{\tiny$\pm$\,1.7} & $-$5.0\,{\tiny$\pm$\,0.9} \\
 Block pruning, 4 blocks & 73.8\,{\tiny$\pm$\,1.3} & 70.9\,{\tiny$\pm$\,1.1} & 58.5\,{\tiny$\pm$\,0.8} & 95.2\,{\tiny$\pm$\,0.2} & 62.6\,{\tiny$\pm$\,0.2} & 93.6\,{\tiny$\pm$\,0.5} & 69.4\,{\tiny$\pm$\,2.0} & $-$9.7\,{\tiny$\pm$\,1.0} \\
 Block pruning, 5 blocks & 70.1\,{\tiny$\pm$\,1.6} & 61.5\,{\tiny$\pm$\,1.7} & 52.5\,{\tiny$\pm$\,1.4} & 94.4\,{\tiny$\pm$\,0.3} & 54.7\,{\tiny$\pm$\,1.9} & 91.5\,{\tiny$\pm$\,0.6} & 70.9\,{\tiny$\pm$\,2.9} & $-$17.5\,{\tiny$\pm$\,0.8} \\
+Residual-branch pruning, 5 branches & 64.3\,{\tiny$\pm$\,0.4} & 60.3\,{\tiny$\pm$\,1.0} & 45.6\,{\tiny$\pm$\,0.9} & 93.9\,{\tiny$\pm$\,0.1} & 49.8\,{\tiny$\pm$\,1.1} & 89.4\,{\tiny$\pm$\,0.2} & 72.4\,{\tiny$\pm$\,1.9} & $-$22.5\,{\tiny$\pm$\,0.7} \\
+Residual-branch pruning, 6 branches & 59.7\,{\tiny$\pm$\,1.7} & 51.8\,{\tiny$\pm$\,1.1} & 39.9\,{\tiny$\pm$\,0.8} & 93.1\,{\tiny$\pm$\,0.2} & 42.7\,{\tiny$\pm$\,1.1} & 86.0\,{\tiny$\pm$\,0.3} & 68.8\,{\tiny$\pm$\,2.6} & $-$29.6\,{\tiny$\pm$\,0.7} \\
+Residual-branch pruning, 7 branches & 56.1\,{\tiny$\pm$\,0.9} & 47.3\,{\tiny$\pm$\,0.7} & 35.5\,{\tiny$\pm$\,0.6} & 92.6\,{\tiny$\pm$\,0.1} & 37.6\,{\tiny$\pm$\,0.8} & 84.5\,{\tiny$\pm$\,0.3} & 68.0\,{\tiny$\pm$\,2.4} & $-$34.6\,{\tiny$\pm$\,1.0} \\
+Residual-branch pruning, 8 branches & 53.9\,{\tiny$\pm$\,0.3} & 42.6\,{\tiny$\pm$\,0.2} & 30.9\,{\tiny$\pm$\,0.3} & 92.3\,{\tiny$\pm$\,0.0} & 32.8\,{\tiny$\pm$\,0.2} & 82.1\,{\tiny$\pm$\,0.2} & 56.6\,{\tiny$\pm$\,0.6} & $-$39.4\,{\tiny$\pm$\,1.4} \\
 \bottomrule
 \end{tabular}
 \end{table}

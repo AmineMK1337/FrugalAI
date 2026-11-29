@@ -349,19 +349,26 @@ Speed-up, RAM and energy are against the FP32 model of the same session (seeds 1
 
 The next step after whole blocks: remove only the **residual branch** of a block (its two 3×3 convolutions with their BatchNorms) and keep the shortcut. For an identity-shortcut block this is exactly whole-block removal. For the 3 downsampling blocks, the 1×1 projection shortcut (conv + BN) stays, followed by the block's ReLU, so these blocks become removable too. Scripts: [rank_branches.py](pruning/structured/residual_branch/rank_branches.py) and [prune_branches.py](pruning/structured/residual_branch/prune_branches.py), `mode="shortcut"` in [block_scoring.py](pruning/structured/block_scoring.py).
 
-**Method:** identical to section 10 (same greedy loss-increase ranking with BatchNorm re-estimation, same 2,000-image subsets, same fine-tuning and checks), but over all 8 blocks. Ranking order (subset seed 42): **`layer2.1`, `layer1.0`, `layer3.1`, `layer4.1`, `layer4.0`, `layer2.0`, `layer1.1`, `layer3.0`**. The 4 first are the same as for whole-block pruning, and the downsampling blocks come 5th, 6th and 8th (subset seed 1: Kendall τ = 0.36, same first block and same 3rd–6th). Exactness of the replacement, parameter and MAC counts were checked analytically for each k. Branches 1 to 8 removed, seed 42; CPU evaluation in [results/evaluation/](pruning/structured/residual_branch/results/evaluation/).
+**Method:** identical to section 10 (same greedy loss-increase ranking with BatchNorm re-estimation, same 2,000-image subsets, same fine-tuning and checks), but over all 8 blocks. Ranking order (subset seed 42): **`layer2.1`, `layer1.0`, `layer3.1`, `layer4.1`, `layer4.0`, `layer2.0`, `layer1.1`, `layer3.0`**. The 4 first are the same as for whole-block pruning, and the downsampling blocks come 5th, 6th and 8th (subset seed 1: Kendall τ = 0.36, same first block and same 3rd–6th). Exactness of the replacement, parameter and MAC counts were checked analytically for each k. Which layers were ranked, every greedy step and how far the order can be trusted: [ranking_report.md](pruning/structured/residual_branch/results/report/ranking_report.md). Branches 1 to 8 removed, each fine-tuned with 3 seeds (42, 1, 2), like whole-block pruning; CPU evaluation in [results/evaluation/](pruning/structured/residual_branch/results/evaluation/) (seed 42) and [results/evaluation_seeds/](pruning/structured/residual_branch/results/evaluation_seeds/) (seeds 1 and 2). The table gives the mean of the 3 seeds, with the range in brackets.
 
-| Branches removed | Params | GMACs | Macro F1 after fine-tuning | Change vs FP32 | Melanoma recall | Speed-up, 1 / 4 threads | Size (MB) | Energy |
+| Branches removed | Params | GMACs | Macro F1 after fine-tuning (3 seeds) | Change vs FP32 | Melanoma recall | Speed-up, 1 / 4 threads | Size (MB) | Energy |
 |---|---|---|---|---|---|---|---|---|
-| 1–4 | same model as 1–4 blocks (section 10) | | 72.53 / 70.65 / 67.14 / 62.67 | | | 1.10× – 1.83× | | |
-| 5 (+`layer4.0`) | 1.37 M (−88%) | 0.72 | 50.78 | −20.3 (significant) | 71.10 | 2.04× / 1.91× | 5.5 | −47% |
-| 6 (+`layer2.0`) | 1.15 M | 0.55 | 42.27 | −28.8 | 65.90 | 2.40× / 2.30× | 4.6 | −53% |
-| 7 (+`layer1.1`) | 1.07 M | 0.32 | 37.07 | −34.0 | 65.32 | 3.26× / 3.02× | 4.3 | −63% |
-| 8 (+`layer3.0`) | 0.19 M | 0.14 | 32.70 | −38.3 | 56.07 | 4.34× / 3.97× | 0.8 | −70% |
+| 1 (`layer2.1`) | same model as 1 block (section 10) | | 72.89 [72.15–74.01] | +1.8 (n.s. for all 3 seeds) | 70.9 | 1.11× / 1.12× | 43.6 | −11% |
+| 2 (+`layer1.0`) | same model as 2 blocks | | 71.02 [69.45–72.97] | 0.0 (n.s. for all 3 seeds) | 72.3 | 1.25× / 1.25× | 43.3 | −22% |
+| 3 (+`layer3.1`) | same model as 3 blocks | | 66.68 [66.23–67.14] | −4.4 (significant, all 3 seeds) | 66.5 | 1.44× / 1.43× | 38.6 | −31% |
+| 4 (+`layer4.1`) | same model as 4 blocks | | 62.63 [62.19–63.04] | −8.4 (significant) | 69.4 | 1.82× / 1.80× | 19.7 | −41% |
+| 5 (+`layer4.0`) | 1.37 M (−88%) | 0.72 | 49.80 [48.65–50.78] | −21.2 (significant) | 72.4 | 2.06× / 1.94× | 5.5 | −48% |
+| 6 (+`layer2.0`) | 1.15 M | 0.55 | 42.66 [41.83–43.87] | −28.4 | 68.8 | 2.44× / 2.31× | 4.6 | −54% |
+| 7 (+`layer1.1`) | 1.07 M | 0.32 | 37.64 [37.07–38.52] | −33.4 | 68.0 | 3.25× / 3.02× | 4.3 | −64% |
+| 8 (+`layer3.0`) | 0.19 M | 0.14 | 32.84 [32.70–33.08] | −38.2 | 56.6 | 4.37× / 3.94× | 0.8 | −70% |
 
-- **For 1–4 branches it is the same model as whole-block pruning**, and the results match within 1.4 points (72.53 vs 71.15, 70.65 vs 71.15, 67.14 vs 67.82, 62.67 vs 62.74). The differences come from GPU non-determinism in training, even with the same seed: differences below about 1–2 points are noise.
-- **Removing a downsampling block's branch is very costly.** At 5 branches (`layer4.0`: 3.5 M parameters) the file falls to 5.5 MB and the model is 2× faster, but macro F1 drops to 50.8, worse than the 5th whole block (54.7). From 6 branches on the model is unusable. Before fine-tuning, the models with 5–8 branches removed collapse to a single class (macro F1 ≤ 11.4), even after BatchNorm re-estimation.
-- **Conclusion: residual-branch pruning adds nothing useful over whole-block pruning here.** It confirms that the downsampling blocks cannot be removed without a large loss. It was not repeated with seeds 1 and 2: k = 1–4 duplicates block pruning, and k ≥ 5 is far beyond the seed spread.
+FP32 reference: macro F1 71.04, melanoma recall 66.5. FP32 control (same fine-tuning, no pruning, 3 seeds): 72.27. "n.s." = not significant (paired bootstrap, p ≥ 0.05).
+
+- **For 1–4 branches it is the same model as whole-block pruning**, and the 3-seed means match within 1 point (72.89 vs 71.95, 71.02 vs 71.23, 66.68 vs 67.32, 62.63 vs 62.57). The differences come from GPU non-determinism in training, even with the same seed: differences below about 1–2 points are noise.
+- **Removing a downsampling block's branch is very costly.** At 5 branches (`layer4.0`: 3.5 M parameters) the file falls to 5.5 MB and the model is 2× faster, but macro F1 drops to 49.8 (3 seeds, range 48.6–50.8), worse than the 5th whole block (54.7). From 6 branches on the model is unusable. Before fine-tuning, the models with 5–8 branches removed collapse to a single class (macro F1 ≤ 11.4), even after BatchNorm re-estimation.
+- **Seeds:** the seed spread is small (range ≤ 3.5 points, at most 2.1 for k ≥ 3), so every conclusion holds for all 3 seeds. The 5–8 losses (−21 to −38 points) are about 10 times larger than the spread.
+- **Melanoma recall stays near 70% up to 7 branches**, even when macro F1 has collapsed to 38: the class-weighted loss keeps the model catching melanoma while it loses the other rare classes. Macro F1 is therefore the stricter criterion here.
+- **Conclusion: residual-branch pruning adds nothing useful over whole-block pruning here.** It confirms that the downsampling blocks cannot be removed without a large loss.
 
 ## 12. All methods compared (validation set)
 
@@ -375,7 +382,7 @@ Best setting of each method without a significant loss of macro F1 against FP32 
 | Unstructured pruning | 70% of weights zeroed | 74.02 | 3 | 1.00× | 44.8 (16.2 gzip) | 0% | 10 epochs |
 | Filter pruning | 10% of filters | 70.39 | 3 | 1.07× | 36.3 | −6% | 10 epochs |
 | **Whole-block pruning** | 2 blocks | **71.23** | 3 | **1.25×** | 43.3 | −23% | 10 epochs |
-| Residual-branch pruning | = whole-block for 1–4; ≥ 5 fails | – | 1 | – | – | – | 10 epochs |
+| Residual-branch pruning | 2 branches (= 2 blocks); ≥ 5 fails | 71.02 | 3 | 1.25× | 43.3 | −22% | 10 epochs |
 
 - **Quantization is the far better single technique on this CPU:** INT8 QAT (or static PTQ, with no training at all) is 7.5× faster, 4× smaller and uses an estimated 87% less energy, at the FP32 macro F1.
 - **The best pruning method is whole-block pruning (2 blocks):** 1.25× faster at no loss. Unstructured pruning keeps or even raises accuracy but gives no speed or energy gain (dense kernels); filter pruning gains little before it loses accuracy.

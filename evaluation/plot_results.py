@@ -140,6 +140,11 @@ def grouped_by_thread(ax, table, prefix, fmt):
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=legend_columns(), fontsize=9)
 
 
+def fig_width(base, per_model):
+    """Figure width that grows with the number of models, so bars, value labels and tick labels never overlap."""
+    return max(base, per_model * len(MODELS) + 2.5)
+
+
 def legend_columns():
     """Legend under the plot: one row up to 4 models, else 3 per row (no lone entry on a second row)."""
     return len(MODELS) if len(MODELS) <= 4 else 3
@@ -341,14 +346,17 @@ def comparison(split):
     eff = pd.read_csv(out / "efficiency" / f"table_{split}.csv").set_index("model")
     env = pd.read_csv(out / "environment" / f"table_{split}.csv").set_index("model")
 
-    fig, ax = plt.subplots(figsize=(12, 5))
+    fig, ax = plt.subplots(figsize=(fig_width(12, 0.22 * len(PERFORMANCE)), 5))
     x, width = np.arange(len(PERFORMANCE)), 0.8 / len(MODELS)
     for k, model in enumerate(MODELS):
         values = np.array([perf.loc[model, m] * 100 for m in PERFORMANCE])
-        bars = ax.bar(x + (k - (len(MODELS) - 1) / 2) * width, values, width * 0.92, yerr=ci_errors(perf.loc[model]),
-                      error_kw=dict(ecolor=INK, elinewidth=0.9, capsize=2.5), label=STYLE[model]["label"],
-                      **bar_style(model))
-        ax.bar_label(bars, labels=[f"{v:.1f}" for v in values], padding=6, fontsize=7, rotation=90, color=INK)
+        errors = ci_errors(perf.loc[model])
+        centers = x + (k - (len(MODELS) - 1) / 2) * width
+        ax.bar(centers, values, width * 0.92, yerr=errors, error_kw=dict(ecolor=INK, elinewidth=0.9, capsize=2.5),
+               label=STYLE[model]["label"], **bar_style(model))
+        for c, top, v in zip(centers, values + errors[1], values):  # value above the error bar, never across it
+            ax.text(c, top + 1, f"{v:.1f}", ha="center", va="bottom", rotation=90, fontsize=7, color=INK,
+                    bbox=dict(facecolor="white", edgecolor="none", pad=0.4, alpha=0.85), zorder=4)
     fp32_reference(ax, x, [perf.loc["fp32", m] * 100 for m in PERFORMANCE])
     ax.set_xticks(x, PERFORMANCE.values())
     ax.set_ylim(0, 118)
@@ -364,7 +372,7 @@ def comparison(split):
             ("size", "size_mb", "File size (MB)", "Model file size", "{:.1f}", None),
             ("flops", "gflops", "FLOPs per image (G)", "FLOPs per image", "{:.2f}",
              "FLOPs = 2 x MACs (ptflops). INT8 models counted on the FP32 architecture; their operations are INT8.")]:
-        fig, ax = plt.subplots(figsize=(9, 4.4))
+        fig, ax = plt.subplots(figsize=(fig_width(9, 1.1), 4.4))
         model_bars(ax, eff[column], fmt)
         ax.set_ylabel(ylabel)
         ax.set_title(title, loc="left")
@@ -373,12 +381,16 @@ def comparison(split):
         save(fig, out / "efficiency", name, split)
 
     samples = pd.concat([read(m, "efficiency", "latency_samples", split) for m in MODELS])
-    fig, axes = plt.subplots(1, len(THREADS), figsize=(14, 4.6))
+    if len(MODELS) <= 6:  # side by side
+        fig, axes = plt.subplots(1, len(THREADS), figsize=(14, 4.6))
+    else:  # many models: one panel per row, so each panel keeps a readable width
+        fig, axes = plt.subplots(len(THREADS), 1, figsize=(fig_width(10, 0.95), 4.2 * len(THREADS)))
     for ax, threads, title in zip(axes, THREADS, thread_labels()):
         box(ax, [samples.loc[(samples["model"] == m) & (samples["threads"] == threads), "latency_ms"] for m in MODELS],
             MODELS, [STYLE[m]["short"] for m in MODELS])
         ax.set_title(title, loc="left", fontsize=10)
-    axes[0].set_ylabel("Latency per image, batch 1 (ms)")
+    for ax in (axes if len(MODELS) > 6 else axes[:1]):
+        ax.set_ylabel("Latency per image, batch 1 (ms)")
     fig.suptitle(f"Latency, all models ({FORMAT}, {split} image; number = median, ms)", x=0.01, ha="left", fontweight="semibold")
     fig.tight_layout()
     save(fig, out / "efficiency", "latency", split)
@@ -389,7 +401,7 @@ def comparison(split):
             ("efficiency", eff, "memory", "peak_memory_mb", "Peak RAM (MB)", "Peak RAM (psutil; load + batch-1 warm-up)",
              "{:.0f}", None),
 ]:
-        fig, ax = plt.subplots(figsize=(11, 4.8))
+        fig, ax = plt.subplots(figsize=(fig_width(11, 2 * 0.22), 4.8))
         grouped_by_thread(ax, table, prefix, fmt)
         ax.set_ylabel(ylabel)
         ax.set_title(title, loc="left")
@@ -400,7 +412,7 @@ def comparison(split):
     for name, column, ylabel, title in [
             ("energy_per_1000", "energy_wh_per_1000", "Energy per 1,000 images (Wh)", "Energy per 1,000 images"),
             ("co2e_per_1000", "co2e_g_per_1000", "CO2e per 1,000 images (g)", "CO2e per 1,000 images")]:
-        fig, ax = plt.subplots(figsize=(9, 4.4))
+        fig, ax = plt.subplots(figsize=(fig_width(9, 1.1), 4.4))
         model_bars(ax, env[column], "{:.3f}")
         ax.set_ylabel(ylabel)
         ax.set_title(f"{title} (estimate, 1 thread, {FORMAT})", loc="left")

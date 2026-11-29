@@ -31,6 +31,7 @@ SRC = {
     "QS": ROOT / "quantization/qat/results/evaluation_seeds",  # QAT seeds 42, 1, 2 (+ FP32), one session
     "BS": ROOT / "pruning/structured/whole_block/results/evaluation_seeds",  # block pruning seeds 1, 2
     "R": ROOT / "pruning/structured/residual_branch/results/evaluation",  # residual-branch pruning, seed 42
+    "RS": ROOT / "pruning/structured/residual_branch/results/evaluation_seeds",  # residual-branch seeds 1, 2
 }
 PTQ_SEEDS = ROOT / "quantization/ptq/static/results/validation_results.csv"
 STAGE1 = {"F": ROOT / "pruning/structured/filter/results/comparaison/stage1_cpu_validation.csv",
@@ -45,6 +46,10 @@ BRANCH_ORDER = ["layer2.1", "layer1.0", "layer3.1", "layer4.1", "layer4.0", "lay
 def block_runs(k):
     """Block pruning, k blocks: seed 42 from the first session, seeds 1 and 2 from the second."""
     return [("B", f"blocks{k}_seed42"), ("BS", f"blocks{k}_seed1"), ("BS", f"blocks{k}_seed2")]
+
+
+def branch_runs(k):
+    return [("R", f"branches{k}_seed42"), ("RS", f"branches{k}_seed1"), ("RS", f"branches{k}_seed2")]
 
 
 def read_csv(path):
@@ -301,7 +306,7 @@ GROUPS = [
         (f"{k} block{'s' if k > 1 else ''} ({'+' if k > 1 else ''}\\texttt{{{BLOCK_ORDER[k - 1]}}})",
          Model(pairs=block_runs(k)), "method") for k in range(1, 6)]),
     ("Residual-branch pruning (branch removed, shortcut kept), after fine-tuning$^{c}$", [
-        (f"{k} branches (+\\texttt{{{BRANCH_ORDER[k - 1]}}})", Model("R", f"branches{k}_seed42"), "method")
+        (f"{k} branches (+\\texttt{{{BRANCH_ORDER[k - 1]}}})", Model(pairs=branch_runs(k)), "method")
         for k in range(5, 9)]),
 ]
 
@@ -390,7 +395,7 @@ def table_main():
     w("\\item[b] Zeros are still stored and computed, hence no gain in size or speed. Non-zero parameters: "
       + "/".join(f"{nz[s]:.2f}" for s in (30, 50, 70, 90)) + "\\,M; gzip-compressed file: "
       + "/".join(f"{gz[s]:.1f}" for s in (30, 50, 70, 90)) + f"\\,MB (FP32: {gz_fp32:.1f}\\,MB).")
-    w("\\item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. One seed (42).")
+    w("\\item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. Mean of 3 seeds (42, 1, 2).")
     w("\\item[] Pruned models and the control keep the fine-tuning epoch with the best validation macro F1, so their "
       "scores are slightly optimistic. The test split has not been used.")
     w("\\end{tablenotes}")
@@ -444,7 +449,7 @@ def table_before_after():
         (f"{k} branches",
          [("Pruned, not fine-tuned", blocks[("branch", k, "raw")], False),
           ("+ BatchNorm re-estimated", blocks[("branch", k, "bn_recalibrated")], False),
-          (ref, get("R", f"branches{k}_seed42"), False)])
+          (ref, Model(pairs=branch_runs(k)).row, True)])
         for k in range(5, 9)]))
 
     out = []
@@ -528,6 +533,8 @@ def table_seeds():
         ("Filter pruning, 10\\% of filters", [get("F", f"pruned10_seed{s}") for s in SEEDS], control),
         *[(f"Block pruning, {k} block{'s' if k > 1 else ''}", [get(*r) for r in block_runs(k)], control)
           for k in range(1, 6)],
+        *[(f"Residual-branch pruning, {k} branches", [get(*r) for r in branch_runs(k)], control)
+          for k in range(5, 9)],
     ]
     out = []
     w = out.append
