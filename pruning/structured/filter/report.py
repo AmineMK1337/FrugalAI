@@ -297,29 +297,28 @@ def plot_process(runs):
     top.set_xlim(0, 100)
     top.set_ylim(0, 40)
     steps = [
-        ("1. FP32 model", "fine-tuned ResNet-18\n11.18 M params\n1.82 GMACs\n(quantizable variant)", "#ffffff"),
-        ("2. Dependency groups", "Torch-Pruning graph:\nconvs joined by a\nresidual add share\nchannel indices", "#f2f2f2"),
-        ("3. Rank filters", "L1 norm of each\noutput filter\n(averaged over the\nconvs of a group)", "#f2f2f2"),
-        ("4. Remove filters", "same target ratio\nin every group;\nconv1, layer1 residual\nstream and fc kept", "#e3e3e3"),
-        ("5. Fine-tune", "10 epochs, Adam,\nlr 1e-4 cosine,\nclass-weighted CE,\nstrong augmentation", "#d4d4d4"),
-        ("6. Select & save", "best validation\nmacro F1 epoch\n(+ epoch 10);\nwhole model + TorchScript", "#c4c4c4"),
-        ("7. Evaluate", "CPU, fused +\nTorchScript, 1 & 4\nthreads, same protocol\nas every model", "#ffffff"),
+        ("1. FP32 model", "fine-tuned ResNet-18\n11.18 M params", "#ffffff"),
+        ("2. Rank filters", "L1 norm of each\noutput filter\n(averaged over convs\nthat share channels)", "#f2f2f2"),
+        ("3. Remove filters", "", "#e3e3e3"),
+        ("4. Fine-tune", "10 epochs, Adam,\nlr 1e-4 cosine,\nclass-weighted CE,\nstrong augmentation", "#d4d4d4"),
+        ("5. Evaluate", "CPU, fused +\nTorchScript, 1 & 4\nthreads, same protocol\nas every model", "#ffffff"),
     ]
-    width, gap = 12.2, 2.1
+    width, gap = 16.6, 4.0
     for i, (title, body, face) in enumerate(steps):
         x = 0.5 + i * (width + gap)
         top.add_patch(FancyBboxPatch((x, 8), width, 24, boxstyle="round,pad=0.3,rounding_size=1.2",
                                      facecolor=face, edgecolor=INK, linewidth=1))
-        top.text(x + width / 2, 28.5, title, ha="center", va="center", fontsize=9.5, fontweight="semibold")
+        top.text(x + width / 2, 28.5 if body else 20, title, ha="center", va="center", fontsize=9.5,
+                 fontweight="semibold")
         top.text(x + width / 2, 18.5, body, ha="center", va="center", fontsize=8.2, linespacing=1.4)
         if i < len(steps) - 1:
-            top.add_patch(FancyArrowPatch((x + width + 0.2, 19), (x + width + gap - 0.2, 19), arrowstyle="-|>",
+            top.add_patch(FancyArrowPatch((x + width + 0.4, 19), (x + width + gap - 0.4, 19), arrowstyle="-|>",
                                           mutation_scale=14, color=INK, linewidth=1.2))
     top.text(0.5, 39, "How each pruned model is made (same procedure for every ratio; the FP32 control skips steps "
-             "2-4)", fontsize=11, fontweight="semibold", va="top")
-    top.annotate("", xy=(0.5 + 3 * (width + gap) + width / 2, 5), xytext=(0.5 + 4 * (width + gap) + width / 2, 5),
+             "2-3)", fontsize=11, fontweight="semibold", va="top")
+    top.annotate("", xy=(0.5 + 2 * (width + gap) + width / 2, 5), xytext=(0.5 + 3 * (width + gap) + width / 2, 5),
                  arrowprops=dict(arrowstyle="<->", color=NOTE, linewidth=0.8))
-    top.text(0.5 + 3.5 * (width + gap) + width / 2, 2.2, "evaluated on validation before and after fine-tuning",
+    top.text(0.5 + 2.5 * (width + gap) + width / 2, 2.2, "evaluated on validation before and after fine-tuning",
              ha="center", fontsize=7.5, color=NOTE)
 
     ax = fig.add_axes([0.06, 0.08, 0.9, 0.42])
@@ -338,10 +337,10 @@ def plot_process(runs):
     ax.axhline(fp32["f1_macro"] * 100, color=FP32_COLOR, linestyle="--", linewidth=1.2, label="FP32 baseline")
     ax.axvspan(-1.5, -0.5, color="#f2f2f2", zorder=0)
     ax.axvspan(-0.5, 0.5, color="#dcdcdc", zorder=0)
-    for xpos, text in ((-1, "FP32"), (0, "pruned,\nno training"), (5.5, "fine-tuning (validation after each epoch)")):
+    for xpos, text in ((5.5, "fine-tuning (validation after each epoch)"),):
         ax.text(xpos, 0.02, text, transform=ax.get_xaxis_transform(), ha="center", va="bottom", fontsize=8,
                 color="#444444")
-    ax.set_xticks(range(-1, 11), ["FP32"] + [str(e) for e in range(0, 11)])
+    ax.set_xticks(range(-1, 11), ["FP32", "0\npruned,\nno training"] + [str(e) for e in range(1, 11)])
     ax.set_xlim(-1.6, 10.5)
     ax.set_xlabel("Stage / fine-tuning epoch")
     ax.set_ylabel("Validation macro F1 (%)")
