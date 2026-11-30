@@ -2,7 +2,7 @@
 
 Skin-lesion classification on HAM 10000 with a fine-tuned ResNet-18. This page summarizes the work so far: the data split, fine-tuning, and the evaluation of the FP32 baseline against its INT8 versions: weight-only quantization, per-channel and per-tensor ([quantization/ptq/weight_only/](quantization/ptq/weight_only/)), static post-training quantization ([quantization/ptq/static/](quantization/ptq/static/)), and quantization-aware training ([quantization/qat/](quantization/qat/)), plus four pruning methods in FP32: structured filter pruning ([pruning/structured/filter/](pruning/structured/filter/)), unstructured weight pruning ([pruning/unstructured/](pruning/unstructured/)), whole-block pruning ([pruning/structured/whole_block/](pruning/structured/whole_block/)) and residual-branch pruning ([pruning/structured/residual_branch/](pruning/structured/residual_branch/)). Section 12 compares all of them; a paper-style comparison of every method is in [evaluation/tables/comparison_table.pdf](evaluation/tables/comparison_table.pdf).
 
-Status: quantization and pruning are done, each on its own. Every number below is on the **validation** split; the test split has not been used yet.
+Status: quantization and pruning are done, each on its own. The chosen setting of every method is confirmed on 3 seeds (see [Seed coverage](#seed-coverage) in section 12). Every number below is on the **validation** split; the test split has not been used yet.
 
 ## 1. Dataset
 
@@ -389,8 +389,26 @@ Best setting of each method without a significant loss of macro F1 against FP32 
 - **They can be combined.** Every pruned model keeps the quantizable architecture (`torchvision.models.quantization.resnet18`), so 2 blocks removed + INT8 QAT is the natural next candidate.
 - **Limits.** All numbers are on the validation split, which was also used to pick epochs (slightly optimistic). The fine-tuning length (10 epochs) was fixed for every method, not tuned, and many heavy-pruning runs were still improving at epoch 10, so their losses may be overestimated. Energy is estimated from run time (no power counter).
 
+### Seed coverage
+
+A single training run varies by about ±1–2 macro-F1 points with the seed (sections 10–11), so every setting that is kept or that decides a conclusion was repeated with seeds 42, 1 and 2.
+
+| Method | Settings run with 3 seeds | Settings run with seed 42 only |
+|---|---|---|
+| Weight-only INT8 (per-channel, per-tensor) | not needed: no training, deterministic | – |
+| Static PTQ INT8 | 3 calibration sets (its only random part) | – |
+| QAT INT8 | W8A8 | – |
+| FP32 control (same fine-tuning, no pruning) | ✅ | – |
+| Unstructured pruning | 70% | 30%, 50%, 90% |
+| Filter pruning | 10% | 20%, 30%, 40% |
+| Whole-block pruning | all: 1–5 blocks | – |
+| Residual-branch pruning | all: 1–8 branches | – |
+
+The single-seed settings do not change any conclusion: unstructured 30%, 50% and 90% show no loss after fine-tuning (macro F1 72.4, 72.8 and 71.0 vs 71.04 for FP32), like 70% on 3 seeds, and the filter-pruning losses at 30% and 40% (−7.8 and −10.4 points) are far beyond the seed spread. The only borderline one is **filter pruning 20%** (−3.8 points, single seed, not significant), whose loss is of the order of the seed spread.
+
 ## Next steps
 
+- Seeds 1 and 2 for filter pruning 20%, the only borderline setting with a single seed (2 training runs + 1 CPU evaluation, under 1 hour).
 - Longer fine-tuning (e.g. 30 epochs) for the borderline pruning settings (3 blocks, 20% filters), to check whether their loss is due to too short a fine-tuning.
 - Combine pruning and quantization: 2 blocks removed (or 3, if longer fine-tuning recovers it) + INT8 QAT / static PTQ.
 - Paired bootstrap of each pruned model against its control (inference only), to give pruned − control a confidence interval.
