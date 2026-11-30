@@ -24,7 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SRC = {
-    "Q": ROOT / "evaluation/results_quantization",
+    "Q": ROOT / "quantization/ptq/results/evaluation",
     "F": ROOT / "pruning/structured/filter/results/evaluation",
     "B": ROOT / "pruning/structured/whole_block/results/evaluation",
     "U": ROOT / "pruning/unstructured/results/evaluation",

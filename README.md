@@ -4,6 +4,29 @@ Skin-lesion classification on HAM 10000 with a fine-tuned ResNet-18. This page s
 
 Status: quantization and pruning are done, each on its own. The chosen setting of every method is confirmed on 3 seeds (see [Seed coverage](#seed-coverage) in section 12). Every number below is on the **validation** split; the test split has not been used yet.
 
+### Repository layout
+
+Each technique keeps its scripts, models and its own evaluation together; `evaluation/` holds only what all techniques share.
+
+```
+resnet18_finetunning/           FP32 fine-tuning of ResNet-18 (the baseline)
+quantization/
+  ptq/weight_only/              weight-only INT8 (per-channel, per-tensor), bit-width sweep
+  ptq/static/                   static PTQ (W8A8)
+  ptq/results/evaluation/       CPU evaluation of FP32, weight-only and static PTQ
+  qat/                          quantization-aware training; results/evaluation_seeds/ = its CPU evaluation
+pruning/
+  unstructured/                 magnitude pruning;            results/evaluation/
+  structured/filter/            filter pruning;               results/evaluation/
+  structured/whole_block/       whole-block pruning;          results/evaluation/, results/evaluation_seeds/
+  structured/residual_branch/   residual-branch pruning;      results/evaluation/, results/evaluation_seeds/
+  structured/block_scoring.py   ranking code shared by the two block methods
+evaluation/                     shared by every technique
+  evaluate.py                   the CPU evaluation protocol (section 5)
+  plot_results.py               the evaluation plots
+  tables/                       comparison of all methods (comparison_table.pdf)
+```
+
 ## 1. Dataset
 
 [HAM10000](https://doi.org/10.7910/DVN/DBW86T): 10,015 dermoscopy images of 7,470 lesions in 7 classes. The classes are heavily imbalanced:
@@ -65,7 +88,7 @@ Each run's folder in [resnet18_finetunning/results/](resnet18_finetunning/result
 
 ## 5. Evaluation machine and thread protocol
 
-All five models (FP32 baseline, weight-only INT8 per-channel, weight-only INT8 per-tensor, INT8 static PTQ, INT8 QAT) are evaluated by [evaluation/evaluate.py](evaluation/evaluate.py) on the same validation images, on the same machine, on the CPU only, and in the same format, so the only difference between models is the precision (FP32 or INT8). The exact settings and file hashes of each run are saved in [evaluation/results_quantization/run_info.json](evaluation/results_quantization/run_info.json) (FP32, weight-only and static PTQ) and [quantization/qat/results/evaluation_seeds/run_info.json](quantization/qat/results/evaluation_seeds/run_info.json) (QAT, three training seeds, with FP32 re-measured in the same session).
+All five models (FP32 baseline, weight-only INT8 per-channel, weight-only INT8 per-tensor, INT8 static PTQ, INT8 QAT) are evaluated by [evaluation/evaluate.py](evaluation/evaluate.py) on the same validation images, on the same machine, on the CPU only, and in the same format, so the only difference between models is the precision (FP32 or INT8). The exact settings and file hashes of each run are saved in [quantization/ptq/results/evaluation/run_info.json](quantization/ptq/results/evaluation/run_info.json) (FP32, weight-only and static PTQ) and [quantization/qat/results/evaluation_seeds/run_info.json](quantization/qat/results/evaluation_seeds/run_info.json) (QAT, three training seeds, with FP32 re-measured in the same session).
 
 ### The virtual machine
 
@@ -82,7 +105,7 @@ The VM exposes no power counter: there is no RAPL for the CPU, and the virtual G
 
 ### Same format for every model: fused + TorchScript
 
-Every model runs as TorchScript with each convolution fused with its BatchNorm and ReLU. The FP32 and weight-only models are loaded into `torchvision.models.quantization.resnet18` (`quantize=False`), fused with `fuse_model()` and traced with `torch.jit.trace`; the static PTQ and QAT models are already fused INT8 TorchScript. Before anything is measured, each fused model is compared with its unfused version on the validation set: predictions are 100% identical and logits differ by at most 3e-5 (float rounding) ([fused_vs_unfused_check_validation.csv](evaluation/results_quantization/comparison/performance/fused_vs_unfused_check_validation.csv)). Model size is still the size of each model's original file.
+Every model runs as TorchScript with each convolution fused with its BatchNorm and ReLU. The FP32 and weight-only models are loaded into `torchvision.models.quantization.resnet18` (`quantize=False`), fused with `fuse_model()` and traced with `torch.jit.trace`; the static PTQ and QAT models are already fused INT8 TorchScript. Before anything is measured, each fused model is compared with its unfused version on the validation set: predictions are 100% identical and logits differ by at most 3e-5 (float rounding) ([fused_vs_unfused_check_validation.csv](quantization/ptq/results/evaluation/comparison/performance/fused_vs_unfused_check_validation.csv)). Model size is still the size of each model's original file.
 
 ### Measuring at 1 and 4 threads
 
@@ -111,7 +134,7 @@ To rerun the evaluation (validation split):
 python evaluation/evaluate.py
 ```
 
-Results and plots are written to `evaluation/results/` by default (the quantization results are kept in [evaluation/results_quantization/](evaluation/results_quantization/), and QAT in [quantization/qat/results/evaluation_seeds/](quantization/qat/results/evaluation_seeds/)), by model (`fp32`, `weight_only_per_channel`, `weight_only_per_tensor`, `ptq_static`; `qat`, `qat_seed1`, `qat_seed2`) and metric type (`performance`, `efficiency`, `environment`), with cross-model comparisons in `comparison/`. Every quantized model is compared with FP32: its plots show FP32 next to it, `performance/change_vs_fp32` shows each metric's change with a paired-bootstrap CI and p-value, and each metric folder has a `vs_fp32_<split>.csv` table. Performance metrics are accuracy, balanced accuracy (= macro recall), precision, specificity, F1, AUC (macro) and melanoma recall, each with a 95% bootstrap CI.
+Results and plots are written to `evaluation/results/` by default (the weight-only and static PTQ results are kept in [quantization/ptq/results/evaluation/](quantization/ptq/results/evaluation/), and QAT in [quantization/qat/results/evaluation_seeds/](quantization/qat/results/evaluation_seeds/)), by model (`fp32`, `weight_only_per_channel`, `weight_only_per_tensor`, `ptq_static`; `qat`, `qat_seed1`, `qat_seed2`) and metric type (`performance`, `efficiency`, `environment`), with cross-model comparisons in `comparison/`. Every quantized model is compared with FP32: its plots show FP32 next to it, `performance/change_vs_fp32` shows each metric's change with a paired-bootstrap CI and p-value, and each metric folder has a `vs_fp32_<split>.csv` table. Performance metrics are accuracy, balanced accuracy (= macro recall), precision, specificity, F1, AUC (macro) and melanoma recall, each with a 95% bootstrap CI.
 
 `--models` picks which models to evaluate and `--results-dir` where to write them. The pruned models are evaluated this way in their own session, with FP32 re-measured there as the timing reference (section 8). FLOPs and parameters are counted on each model's own architecture.
 
@@ -153,7 +176,7 @@ Figures: [latency_summary_validation.png](quantization/qat/results/evaluation_se
 
 ## 7. Results: FP32 baseline vs quantized models (validation set, 1,532 images)
 
-From [evaluation/results_quantization/comparison/](evaluation/results_quantization/comparison/) and, for QAT, [quantization/qat/results/evaluation_seeds/comparison/](quantization/qat/results/evaluation_seeds/comparison/) (mean of training seeds 42, 1, 2; speed-up and energy against the FP32 model re-measured in that session). CPU, fused + TorchScript, latency at 1 thread (main protocol).
+From [quantization/ptq/results/evaluation/comparison/](quantization/ptq/results/evaluation/comparison/) and, for QAT, [quantization/qat/results/evaluation_seeds/comparison/](quantization/qat/results/evaluation_seeds/comparison/) (mean of training seeds 42, 1, 2; speed-up and energy against the FP32 model re-measured in that session). CPU, fused + TorchScript, latency at 1 thread (main protocol).
 
 | Model | Accuracy | Macro F1 | Melanoma recall | Size (MB) | Latency (ms), 1 / 4 threads | Speed-up, 1 / 4 threads | Peak RAM vs FP32 | Energy / 1,000 images (Wh, estimate) |
 |---|---|---|---|---|---|---|---|---|
