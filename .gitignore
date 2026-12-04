@@ -44,3 +44,8 @@ pruning/**/evaluation/tmp*/
 # whole-block pruning: raw and BN-recalibrated stages are rebuilt deterministically by prune_blocks.py
 pruning/structured/whole_block/models/*_raw.pt
 pruning/structured/whole_block/models/*_recal.pt
+
+# spatial SVD: raw and BN-recalibrated stages are rebuilt deterministically by compress_spatial_svd.py
+low_rank/spatial_svd/models/*_raw.pt
+low_rank/spatial_svd/models/*_recal.pt
+low_rank/**/evaluation*/tmp*/

@@ -39,6 +39,8 @@ BLOCK_COLORS = {1: "#c9c2f2", 2: "#a195e8", 3: "#7a68dc", 4: "#5544b8", 5: "#352
 BLOCK_HATCHES = {1: "..", 2: "//", 3: "xx", 4: "\\\\", 5: "++"}
 BRANCH_COLORS = {1: "#bfe3ea", 2: "#93cfdb", 3: "#66bacb", 4: "#3fa2b6", 5: "#2b8a9d", 6: "#1f7183",
                  7: "#165868", 8: "#0e3f4c"}  # residual-branch pruning, k branches removed (light to dark)
+SVD_COLORS = {125: "#f5dc9a", 150: "#e9bf4f", 200: "#c99a17", 300: "#8a6a0c"}  # spatial SVD, MAC target x100
+SVD_HATCHES = {125: "..", 150: "//", 200: "xx", 300: "\\\\"}
 
 
 def add_style(model):
@@ -71,6 +73,14 @@ def add_style(model):
         STYLE[model] = dict(label=f"Residual-branch, {k} branch{'es' if k > 1 else ''} removed (seed {seed}{extra})",
                             short=f"Branches\nk={k} s{seed}{extra}", color=BRANCH_COLORS.get(k, "#1f7a8c"),
                             hatch=BLOCK_HATCHES.get(k, "//"))
+    elif model.startswith("svd"):
+        target = int(model[len("svd"):].split("_")[0])
+        recal = model.endswith("_recal")
+        seed = seed.split("_")[0]
+        stage = ", BN recal., no fine-tuning" if recal else ""
+        STYLE[model] = dict(label=f"Spatial SVD {target / 100:g}x (seed {seed}{stage})",
+                            short=f"SVD {target / 100:g}x\ns{seed}{' recal' if recal else ''}",
+                            color=SVD_COLORS.get(target, "#c99a17"), hatch="--" if recal else SVD_HATCHES.get(target, "//"))
     elif model.startswith("qat_seed"):
         STYLE[model] = dict(label=f"INT8 QAT (seed {seed})", short=f"INT8\nQAT s{seed}",
                             color={"1": "#b79ae0", "2": "#5e3a99"}.get(seed, "#8b5cc7"), hatch="...")

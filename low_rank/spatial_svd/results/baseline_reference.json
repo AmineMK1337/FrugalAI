@@ -1,0 +1,163 @@
+{
+  "source": "quantization/ptq/results/evaluation",
+  "overall": {
+    "accuracy": 0.8218015665796344,
+    "accuracy_ci_low": 0.8035248041775457,
+    "accuracy_ci_high": 0.8407310704960835,
+    "balanced_accuracy": 0.7149614518412524,
+    "balanced_accuracy_ci_low": 0.6663302252344839,
+    "balanced_accuracy_ci_high": 0.7618298246425056,
+    "precision_macro": 0.7230659670702942,
+    "precision_macro_ci_low": 0.6776925443183326,
+    "precision_macro_ci_high": 0.7610570853532275,
+    "recall_macro": 0.7149614518412524,
+    "recall_macro_ci_low": 0.6663302252344839,
+    "recall_macro_ci_high": 0.7618298246425056,
+    "specificity_macro": 0.9618740054225882,
+    "specificity_macro_ci_low": 0.957568002180316,
+    "specificity_macro_ci_high": 0.966072188922834,
+    "f1_macro": 0.710427484075019,
+    "f1_macro_ci_low": 0.6626653100681891,
+    "f1_macro_ci_high": 0.7495965456080482,
+    "auc_macro": 0.9634144710708736,
+    "auc_macro_ci_low": 0.9550101423845008,
+    "auc_macro_ci_high": 0.9711412545242792,
+    "melanoma_recall": 0.6647398843930635,
+    "melanoma_recall_ci_low": 0.5890209508460919,
+    "melanoma_recall_ci_high": 0.7340508643617021,
+    "n_images": 1532.0
+  },
+  "per_class": {
+    "akiec": {
+      "support": 53,
+      "precision": 0.5373134328358209,
+      "recall": 0.6792452830188679,
+      "specificity": 0.9790398918187964,
+      "f1": 0.5999999999999999,
+      "auc": 0.9724188959904068
+    },
+    "bcc": {
+      "support": 82,
+      "precision": 0.6862745098039216,
+      "recall": 0.8536585365853658,
+      "specificity": 0.9779310344827586,
+      "f1": 0.7608695652173912,
+      "auc": 0.9862741799831792
+    },
+    "bkl": {
+      "support": 160,
+      "precision": 0.6647058823529411,
+      "recall": 0.70625,
+      "specificity": 0.9584548104956268,
+      "f1": 0.6848484848484848,
+      "auc": 0.9537991982507288
+    },
+    "df": {
+      "support": 24,
+      "precision": 0.7368421052631579,
+      "recall": 0.5833333333333334,
+      "specificity": 0.996684350132626,
+      "f1": 0.6511627906976745,
+      "auc": 0.9746352785145888
+    },
+    "mel": {
+      "support": 173,
+      "precision": 0.5637254901960784,
+      "recall": 0.6647398843930635,
+      "specificity": 0.9345106696100074,
+      "f1": 0.610079575596817,
+      "auc": 0.9249830928045528
+    },
+    "nv": {
+      "support": 1018,
+      "precision": 0.9392670157068064,
+      "recall": 0.881139489194499,
+      "specificity": 0.8871595330739299,
+      "f1": 0.909275215408008,
+      "auc": 0.9568659078226168
+    },
+    "vasc": {
+      "support": 22,
+      "precision": 0.9333333333333332,
+      "recall": 0.6363636363636364,
+      "specificity": 0.9993377483443708,
+      "f1": 0.7567567567567568,
+      "auc": 0.9749247441300422
+    }
+  },
+  "confusion_matrix": {
+    "true_akiec": {
+      "pred_akiec": 36,
+      "pred_bcc": 3,
+      "pred_bkl": 9,
+      "pred_df": 1,
+      "pred_mel": 2,
+      "pred_nv": 2,
+      "pred_vasc": 0
+    },
+    "true_bcc": {
+      "pred_akiec": 6,
+      "pred_bcc": 70,
+      "pred_bkl": 2,
+      "pred_df": 0,
+      "pred_mel": 1,
+      "pred_nv": 3,
+      "pred_vasc": 0
+    },
+    "true_bkl": {
+      "pred_akiec": 12,
+      "pred_bcc": 4,
+      "pred_bkl": 113,
+      "pred_df": 1,
+      "pred_mel": 14,
+      "pred_nv": 16,
+      "pred_vasc": 0
+    },
+    "true_df": {
+      "pred_akiec": 2,
+      "pred_bcc": 2,
+      "pred_bkl": 0,
+      "pred_df": 14,
+      "pred_mel": 2,
+      "pred_nv": 4,
+      "pred_vasc": 0
+    },
+    "true_mel": {
+      "pred_akiec": 2,
+      "pred_bcc": 1,
+      "pred_bkl": 22,
+      "pred_df": 1,
+      "pred_mel": 115,
+      "pred_nv": 32,
+      "pred_vasc": 0
+    },
+    "true_nv": {
+      "pred_akiec": 6,
+      "pred_bcc": 18,
+      "pred_bkl": 24,
+      "pred_df": 2,
+      "pred_mel": 70,
+      "pred_nv": 897,
+      "pred_vasc": 1
+    },
+    "true_vasc": {
+      "pred_akiec": 3,
+      "pred_bcc": 4,
+      "pred_bkl": 0,
+      "pred_df": 0,
+      "pred_mel": 0,
+      "pred_nv": 1,
+      "pred_vasc": 14
+    }
+  },
+  "confusion_matrix_source": "quantization/ptq/static/results/confusion_matrix_FP32.csv",
+  "efficiency": {
+    "params": 11180103.0,
+    "size_mb": 44.800907,
+    "gflops": 3.644641294,
+    "latency_median_ms_1t": 50.70844548754394,
+    "latency_median_ms_4t": 14.634779538027942,
+    "gmacs": 1.822320647,
+    "throughput_img_s_1t": 20.833866786687462
+  }
+}

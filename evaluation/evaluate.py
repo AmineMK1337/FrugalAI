@@ -36,6 +36,13 @@ measured fully fused:
   python evaluation/evaluate.py --models fp32 control_seed42 blocks1_seed42 ... \
       --results-dir pruning/structured/whole_block/results/evaluation
 
+Spatial SVD (low_rank/spatial_svd/): svd<100*t>_seed<s> (fine-tuned, best epoch) and svd<100*t>_seed<s>_recal (right
+after SVD + BatchNorm recalibration) are whole saved modules in which block 3x3 convs are nn.Sequential(3x1, 1x3)
+(low_rank/spatial_svd/models/). svd_layers.fuse_decomposed folds each BatchNorm into the conv before it, then
+fuse_model() fuses the stem and the untouched blocks:
+  python evaluation/evaluate.py --models fp32 svd150_seed42_recal svd150_seed42 ... \
+      --results-dir low_rank/spatial_svd/results/evaluation
+
 Usage: python evaluation/evaluate.py [--split validation|test] [--repeats 3] [--country TUN] [--models ...]
        [--results-dir DIR]
 Writes evaluation/results/<model>/<metric_type>/, evaluation/results/comparison/<metric_type>/ and
@@ -75,6 +82,7 @@ PRUNING = ROOT / "pruning" / "structured" / "filter"
 UNSTRUCTURED = ROOT / "pruning" / "unstructured"
 WHOLE_BLOCK = ROOT / "pruning" / "structured" / "whole_block"
 RESIDUAL_BRANCH = ROOT / "pruning" / "structured" / "residual_branch"
+LOW_RANK = ROOT / "low_rank" / "spatial_svd"
 RESULTS = HERE / "results"
 sys.path[:0] = [str(PROJECT / "src"), str(WEIGHT_ONLY)]
 LAUNCH_DIR = Path.cwd()  # relative --results-dir is taken from where the script is launched
@@ -168,7 +176,13 @@ def fuse_sequentials(module):
     return module
 
 
+_svd_spec = importlib.util.spec_from_file_location("svd_layers", LOW_RANK / "svd_layers.py")
+svd_layers = importlib.util.module_from_spec(_svd_spec)
+_svd_spec.loader.exec_module(svd_layers)  # no side effects: decomposition helpers and fuse_decomposed
+
+
 def fused_module_torchscript(module):
+    svd_layers.fuse_decomposed(module.eval())  # no-op unless block convs are spatial-SVD pairs
     module.eval().fuse_model()
     fuse_sequentials(module)
     with torch.no_grad():
@@ -200,6 +214,16 @@ for _path in sorted((RESIDUAL_BRANCH / "models").glob("branches*_selected.pt")):
         state=None, module=saved_module(_path), unfused=saved_module(_path), file=_path,
         note=f"FP32, residual-branch pruning ({_name[8:].split('_')[0]} residual branch(es) removed, shortcuts kept), "
              "best validation macro F1 epoch")
+
+for _path in sorted((LOW_RANK / "models").glob("svd*_seed*_selected.pt")):  # svd<100t>_seed<s>
+    _name = _path.name[:-len("_selected.pt")]
+    for _stage, _file in (("", _path), ("_recal", _path.with_name(f"{_name}_recal.pt"))):
+        if _file.exists():
+            MODELS[_name + _stage] = dict(
+                state=None, module=saved_module(_file), unfused=saved_module(_file), file=_file,
+                note=f"FP32, spatial SVD of the block 3x3 convs (target {int(_name[3:].split('_')[0]) / 100}x MACs), "
+                     + ("BatchNorm recalibrated, not fine-tuned" if _stage else "best validation macro F1 epoch"))
+
 
 def export_torchscript(workdir):
     """Path of each model's fused TorchScript file. Static PTQ and QAT already are one; the others are traced here."""
@@ -308,12 +332,13 @@ def check_against_earlier_results(overall):
     """Fusing changes only rounding, so performance must equal the results saved when the models were made
     (exactly for prediction-based metrics; AUC, which uses probabilities, up to 1e-4)."""
     tolerance = {m: 1e-9 for m in PERFORMANCE} | {"auc_macro": 1e-4}
-    for name in (n for n in MODELS if n.startswith(("pruned", "control", "sparse", "blocks", "branches"))):
+    for name in (n for n in MODELS if n.startswith(("pruned", "control", "sparse", "blocks", "branches", "svd"))):
         # saved by prune.py from GPU logits: a prediction near a tie may flip on the CPU, so allow 2 images
-        source = RESIDUAL_BRANCH if name.startswith("branches") else \
+        source = RESIDUAL_BRANCH if name.startswith("branches") else LOW_RANK if name.startswith("svd") else \
             {"sparse": UNSTRUCTURED, "blocks": WHOLE_BLOCK}.get(name[:6], PRUNING)
-        saved = pd.read_csv(source / "results" / name / "metrics.csv")
-        saved = saved[saved["stage"].str.startswith("selected")].iloc[0]
+        run, stage = (name[:-len("_recal")], "bn_recalibrated") if name.endswith("_recal") else (name, "selected")
+        saved = pd.read_csv(source / "results" / run / "metrics.csv")
+        saved = saved[saved["stage"].str.startswith(stage)].iloc[0]
         diff = abs(overall[name]["accuracy"] - saved["accuracy"]) * overall[name]["n_images"]
         print(f"{name}: accuracy differs from the prune.py validation result by {diff:.0f} image(s)", flush=True)
         if diff > 2:
@@ -437,7 +462,8 @@ def flops_and_params(name):
         model = quantizable_resnet18(weights=None, quantize=False, num_classes=NUM_CLASSES)
         model.load_state_dict(fp32_state(), strict=True)
     params = sum(p.numel() for p in model.parameters())
-    model.eval().fuse_model()
+    svd_layers.fuse_decomposed(model.eval())  # no-op unless block convs are spatial-SVD pairs
+    model.fuse_model()
     fuse_sequentials(model)
     macs, _ = get_model_complexity_info(model, (3, 224, 224), as_strings=False, print_per_layer_stat=False,
                                         verbose=False)
@@ -537,6 +563,9 @@ def main(args):
         if split == "validation":
             check_against_earlier_results(overall)
 
+        # FLOPs and parameters first: a failure here must not come after the long timing loop
+        complexity = {name: flops_and_params(name) for name in MODELS}
+
         # Efficiency and environment: every model and thread count, back to back, in this session
         rows, samples = [], []
         torch.save(images, Path(workdir) / "images.pt")
@@ -563,7 +592,7 @@ def main(args):
                       "estimated_power_w", "grid_g_per_kwh"]
 
     for name in MODELS:
-        gflops, params = flops_and_params(name)
+        gflops, params = complexity[name]
         efficiency = {"model": name, "format": FORMAT, "size_mb": MODELS[name]["file"].stat().st_size / 1e6,
                       "gflops": gflops, "params": params, **storage(name)}
         for t in THREADS:
@@ -605,7 +634,9 @@ def main(args):
             "sparse": "whole saved FP32 module with exact zeros (pruning/unstructured/models), fuse_model(), "
                       "torch.jit.trace; dense kernels",
             "blocks": "whole saved FP32 module, removed blocks are nn.Identity (pruning/structured/whole_block/models), "
-                      "fuse_model() + Conv-BN(-ReLU) Sequential fusion, torch.jit.trace"},
+                      "fuse_model() + Conv-BN(-ReLU) Sequential fusion, torch.jit.trace",
+            "svd": "whole saved FP32 module, block 3x3 convs as Sequential(3x1, 1x3) (low_rank/spatial_svd/models), "
+                   "svd_layers.fuse_decomposed (BN folded into the conv before it) + fuse_model(), torch.jit.trace"},
         "models": list(MODELS),
         "fused_vs_unfused_check": fused_check.to_dict(orient="records"),
         "cpu": subprocess.run("lscpu | grep 'Model name'", shell=True, capture_output=True,

@@ -1,0 +1,16 @@
+# Hyperparameters of compress_spatial_svd.py. Each run copies this file, its targets and the chosen ranks into
+# results/<run>/config.json.
+
+calibration:            # TRAIN split only; evaluation preprocessing, no augmentation
+  images: 2000          # stratified by class (block_scoring.stratified_subset), the block-ranking subset
+  min_per_class: 50
+  seed: 42
+  fit_fraction: 0.75    # first 3/4: covariance + least-squares refit; last 1/4: held-out reconstruction error
+
+rank_step_divisor: 48   # candidate ranks in steps of max(8, full_rank / 48), up to the break-even rank
+ridge: 1.0e-4           # least-squares refit of the horizontal conv: ridge = ridge * mean diagonal
+chunk: 16               # images per GPU chunk when fitting
+
+fine_tuning:            # the recipe of every other method (pruning/structured/filter/prune.py)
+  epochs: 10
+  lr: 1.0e-4            # Adam, CosineAnnealingLR(T_max = epochs), batch 32, strong augmentation, class-weighted CE
