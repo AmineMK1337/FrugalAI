@@ -2,7 +2,7 @@
 
 Skin-lesion classification on HAM 10000 with a fine-tuned ResNet-18. This page summarizes the work so far: the data split, fine-tuning, and the evaluation of the FP32 baseline against its INT8 versions: weight-only quantization, per-channel and per-tensor ([quantization/ptq/weight_only/](quantization/ptq/weight_only/)), static post-training quantization ([quantization/ptq/static/](quantization/ptq/static/)), and quantization-aware training ([quantization/qat/](quantization/qat/)), plus four pruning methods in FP32: structured filter pruning ([pruning/structured/filter/](pruning/structured/filter/)), unstructured weight pruning ([pruning/unstructured/](pruning/unstructured/)), whole-block pruning ([pruning/structured/whole_block/](pruning/structured/whole_block/)) and residual-branch pruning ([pruning/structured/residual_branch/](pruning/structured/residual_branch/)), and one low-rank method in FP32: spatial SVD ([low_rank/spatial_svd/](low_rank/spatial_svd/), section 13). Section 12 compares all of them; a paper-style comparison of every method is in [evaluation/tables/comparison_table.pdf](evaluation/tables/comparison_table.pdf).
 
-Status: quantization and pruning are done, each on its own. The chosen setting of every method is confirmed on 3 seeds (see [Seed coverage](#seed-coverage) in section 12). Every number below is on the **validation** split; the test split has not been used yet.
+Status: quantization, pruning and low-rank factorization (spatial SVD) are done, each on its own. The chosen setting of every method is confirmed on 3 seeds (see [Seed coverage](#seed-coverage) in section 12). Every number below is on the **validation** split; the test split has not been used yet.
 
 ### Repository layout
 
@@ -408,10 +408,11 @@ Best setting of each method without a significant loss of macro F1 against FP32 
 | Filter pruning | 10% of filters | 70.39 | 3 | 1.07× | 36.3 | −6% | 10 epochs |
 | **Whole-block pruning** | 2 blocks | **71.23** | 3 | **1.25×** | 43.3 | −23% | 10 epochs |
 | Residual-branch pruning | 2 branches (= 2 blocks); ≥ 5 fails | 71.02 | 3 | 1.25× | 43.3 | −22% | 10 epochs |
-| **Spatial SVD** (section 13) | 2× fewer MACs in the block convs | **70.63** | 1 (seed 42) | **1.39×** | 21.5 | −27% | 10 epochs |
+| **Spatial SVD** (section 13) | 2× fewer MACs in the block convs | **70.98** | 3 | **1.39×** | 21.5 (2.1×) | −25% | 10 epochs |
 
 - **Quantization is the far better single technique on this CPU:** INT8 QAT (or static PTQ, with no training at all) is 7.5× faster, 4× smaller and uses an estimated 87% less energy, at the FP32 macro F1.
 - **The best pruning method is whole-block pruning (2 blocks):** 1.25× faster at no loss. Unstructured pruning keeps or even raises accuracy but gives no speed or energy gain (dense kernels); filter pruning gains little before it loses accuracy.
+- **Spatial SVD 2× is the best FP32 method:** 1.39× faster, a 2.1× smaller file and 25% less energy at no loss (70.98 on 3 seeds), ahead of whole-block pruning.
 - **They can be combined.** Every pruned model keeps the quantizable architecture (`torchvision.models.quantization.resnet18`), so 2 blocks removed + INT8 QAT is the natural next candidate.
 - **Limits.** All numbers are on the validation split, which was also used to pick epochs (slightly optimistic). The fine-tuning length (10 epochs) was fixed for every method, not tuned, and many heavy-pruning runs were still improving at epoch 10, so their losses may be overestimated. Energy is estimated from run time (no power counter).
 
@@ -429,7 +430,7 @@ A single training run varies by about ±1–2 macro-F1 points with the seed (sec
 | Filter pruning | 10% | 20%, 30%, 40% |
 | Whole-block pruning | all: 1–5 blocks | – |
 | Residual-branch pruning | all: 1–8 branches | – |
-| Spatial SVD | – | 1.25×, 1.5×, 2×, 3× |
+| Spatial SVD | 2× | 1.25×, 1.5×, 3× |
 
 The single-seed settings do not change any conclusion: unstructured 30%, 50% and 90% show no loss after fine-tuning (macro F1 72.4, 72.8 and 71.0 vs 71.04 for FP32), like 70% on 3 seeds, and the filter-pruning losses at 30% and 40% (−7.8 and −10.4 points) are far beyond the seed spread. The only borderline one is **filter pruning 20%** (−3.8 points, single seed, not significant), whose loss is of the order of the seed spread.
 
@@ -444,27 +445,27 @@ Each 3×3 convolution of the 8 residual blocks (16 convs; the stem, the 1×1 sho
 3. **Per-layer rank selection:** a greedy search picks a rank for every layer (or leaves it undecomposed) to reach a MAC target on the 16 block convs at the lowest total reconstruction error. Targets: **1.25×, 1.5×, 2× and 3×** fewer MACs; achieved 1.25×, 1.50×, 2.02× and 3.01×. Chosen ranks: `results/<run>/svd_ranks.json`.
 4. **BatchNorm recalibration** on the calibration set, then **fine-tuning** with the recipe of every other method (10 epochs, Adam 1e-4, cosine, strong augmentation, class-weighted loss); the epoch with the best validation macro F1 is kept.
 
-Seed 42 only. CPU evaluation (protocol of section 5): [results/evaluation/](low_rank/spatial_svd/results/evaluation/); per-run report: [results/comparison.md](low_rank/spatial_svd/results/comparison.md).
+All 4 targets with seed 42; the chosen target, 2×, also with seeds 1 and 2 (fine-tuning seed; same calibration subset and ranks). CPU evaluation (protocol of section 5): [results/evaluation/](low_rank/spatial_svd/results/evaluation/) (seed 42) and [results/evaluation_seeds/](low_rank/spatial_svd/results/evaluation_seeds/) (seeds 1 and 2); per-run report: [results/comparison.md](low_rank/spatial_svd/results/comparison.md). For 2× the table gives the mean of the 3 seeds, with the range in brackets.
 
 | Target (block convs) | Params | GMACs | Macro F1 after SVD (no training) | Macro F1 fine-tuned | Change vs FP32 | Melanoma recall | Speed-up, 1 / 4 threads | Size (MB) | Energy |
 |---|---|---|---|---|---|---|---|---|---|
 | 1.25× | 8.95 M | 1.48 | 70.9 | 71.82 | +0.8 (n.s.) | 71.7 | 1.14× / 1.08× | 35.9 | −12% |
 | 1.5× | 7.51 M | 1.26 | 70.3 | 71.82 | +0.8 (n.s.) | 72.3 | 1.12× / 0.95× | 30.1 | −20% |
-| **2×** | **5.35 M** | **0.98** | 68.7 | **70.63** | **−0.4 (n.s.)** | 73.4 | **1.39× / 1.18×** | **21.5** | **−27%** |
+| **2×** (3 seeds) | **5.35 M** | **0.98** | 68.7 | **70.98** [70.63–71.31] | **−0.1 (n.s. for all 3 seeds)** | 72.6 | **1.39× / 1.14×** | **21.5** | **−25%** |
 | 3× | 3.49 M | 0.70 | 59.0 | 67.12 | −3.9 (n.s., p = 0.07) | 75.1 | 1.67× / 1.34× | 14.1 | −36% |
 
 FP32 reference: 11.18 M parameters, 1.82 GMACs, 44.8 MB, macro F1 71.04, melanoma recall 66.5. "n.s." = not significant (paired bootstrap, p ≥ 0.05).
 
-- **2× is the best setting:** half the MACs, 52% fewer parameters, a 2.1× smaller file and 1.39× faster on 1 thread, at no significant loss of macro F1. It is faster than the best pruning (2 blocks, 1.25×) at the same accuracy.
+- **2× is the best setting:** half the MACs, 52% fewer parameters, a 2.1× smaller file and 1.39× faster on 1 thread, at no loss of macro F1: 70.98 on 3 seeds (range 70.63–71.31, p ≥ 0.84 for every seed) vs 71.04 for FP32. It is faster than the best pruning (2 blocks, 1.25×) at the same accuracy; its seed spread is small (0.7 points).
 - **3× loses 3.9 points.** Almost all of the damage comes from one layer, `layer1.0.conv1` (64 channels, 56×56): at rank 8, SVD of that layer alone costs 4.3 macro-F1 points. Its best epoch was epoch 1, so the 67.1 is also optimistic (epoch chosen on validation).
 - **The speed gain is smaller than the MAC reduction**, especially with 4 threads: two thin convolutions use the threads less well than one large one. At 1.5× the model is even 5% slower than FP32 with 4 threads.
 - **BatchNorm recalibration did not help, except at 3×.** Macro F1 before fine-tuning, before → after recalibration: 70.9 → 67.7 (1.25×), 70.3 → 67.3 (1.5×), 68.7 → 67.2 (2×), 59.0 → 65.2 (3×). The factors are already fitted to the real outputs, so the original BatchNorm statistics remain nearly right; recalibration on the class-stratified calibration subset (which over-represents the rare classes compared with the training distribution) shifts them away. Fine-tuning recovers it in every case.
 - **Melanoma recall rises after fine-tuning** (+5 to +9 points, significant). The FP32 control, fine-tuned the same way without compression, also gains +4.6 (71.1), so most of this comes from the extra fine-tuning, not from SVD itself.
-- **Limits:** one seed (a single training run varies by about ±1–2 points); a 3-seed confirmation of 2× is the next step.
+- **Limits:** 1.25×, 1.5× and 3× have one seed each (a single training run varies by about ±1–2 points); none of them changes the conclusion: 1.25× and 1.5× are barely faster, and 3× loses 3.9 points.
 
 ## Next steps
 
-- Seeds 1 and 2 for spatial SVD 2× (single seed so far), and SVD 2× + INT8 QAT, since both keep the architecture quantizable.
+- Spatial SVD 2× + INT8 QAT: SVD keeps the architecture quantizable (plain convolutions), and is the fastest FP32 method without loss.
 - Seeds 1 and 2 for filter pruning 20%, the only borderline setting with a single seed (2 training runs + 1 CPU evaluation, under 1 hour).
 - Longer fine-tuning (e.g. 30 epochs) for the borderline pruning settings (3 blocks, 20% filters), to check whether their loss is due to too short a fine-tuning.
 - Combine pruning and quantization: 2 blocks removed (or 3, if longer fine-tuning recovers it) + INT8 QAT / static PTQ.

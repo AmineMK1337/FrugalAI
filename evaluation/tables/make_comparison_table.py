@@ -32,7 +32,10 @@ SRC = {
     "BS": ROOT / "pruning/structured/whole_block/results/evaluation_seeds",  # block pruning seeds 1, 2
     "R": ROOT / "pruning/structured/residual_branch/results/evaluation",  # residual-branch pruning, seed 42
     "RS": ROOT / "pruning/structured/residual_branch/results/evaluation_seeds",  # residual-branch seeds 1, 2
+    "L": ROOT / "low_rank/spatial_svd/results/evaluation",  # spatial SVD, all targets, seed 42
+    "LS": ROOT / "low_rank/spatial_svd/results/evaluation_seeds",  # spatial SVD 2x, seeds 1, 2
 }
+SVD_TARGETS = [(125, "1.25"), (150, "1.5"), (200, "2"), (300, "3")]
 PTQ_SEEDS = ROOT / "quantization/ptq/static/results/validation_results.csv"
 STAGE1 = {"F": ROOT / "pruning/structured/filter/results/comparaison/stage1_cpu_validation.csv",
           "U": ROOT / "pruning/unstructured/results/report/stage1_cpu_validation.csv"}
@@ -50,6 +53,13 @@ def block_runs(k):
 
 def branch_runs(k):
     return [("R", f"branches{k}_seed42"), ("RS", f"branches{k}_seed1"), ("RS", f"branches{k}_seed2")]
+
+
+def svd_model(t):
+    """Spatial SVD row: 2x is the mean of seeds 42, 1, 2; the other targets have seed 42 only."""
+    if t == 200:
+        return Model(pairs=[("L", "svd200_seed42"), ("LS", "svd200_seed1"), ("LS", "svd200_seed2")])
+    return Model("L", f"svd{t}_seed42")
 
 
 def read_csv(path):
@@ -246,6 +256,11 @@ def table_variants():
         ("Residual-branch pruning", "The two convolutions of a block removed, its shortcut kept (for the 3 downsampling blocks, the $1{\\times}1$ projection + ReLU stays).",
          "Same greedy ranking as block pruning, over all 8 blocks: " + ", ".join(f"\\texttt{{{b}}}" for b in BRANCH_ORDER)
          + ". For 1--4 branches the model is identical to block pruning, so only 5--8 are reported.", "10 ep."),
+        ("Spatial SVD (low rank)", "Each $3{\\times}3$ conv of the 8 blocks replaced by a $3{\\times}1$ conv to $r$ "
+         "channels followed by a $1{\\times}3$ conv.",
+         "Factors fitted on the layer's real inputs/outputs (whitened SVD + least-squares refit, 2{,}000 training "
+         "images); per-layer ranks chosen greedily for 1.25/1.5/2/3$\\times$ fewer MACs in the block convs; "
+         "BatchNorm re-estimated before fine-tuning.", "10 ep."),
     ]
     out = ["% ---------------------------------------------------------------- Table: variants",
            "\\begin{table}[htbp]", "\\centering",
@@ -308,6 +323,8 @@ GROUPS = [
     ("Residual-branch pruning (branch removed, shortcut kept), after fine-tuning$^{c}$", [
         (f"{k} branches (+\\texttt{{{BRANCH_ORDER[k - 1]}}})", Model(pairs=branch_runs(k)), "method")
         for k in range(5, 9)]),
+    ("Low-rank factorization (spatial SVD of the block convs), after fine-tuning", [
+        (f"{label}$\\times$ fewer MACs", svd_model(t), "method") for t, label in SVD_TARGETS]),
 ]
 
 
@@ -333,7 +350,7 @@ def table_main():
     w("% ---------------------------------------------------------------- Table: main comparison")
     w("\\begin{sidewaystable}")
     w("\\centering")
-    w("\\caption{Baseline vs.\\ quantization vs.\\ pruning (pruned models after fine-tuning). ResNet-18 on "
+    w("\\caption{Baseline vs.\\ quantization vs.\\ pruning vs.\\ low-rank factorization (pruned and factorized models after fine-tuning). ResNet-18 on "
       "HAM10000, validation split ($n=1{,}532$); every model is evaluated the same way: CPU (Intel Xeon Gold 6348), "
       "BatchNorm fused, TorchScript. Each model is described in Table~\\ref{tab:variants}; the \\emph{control} is "
       "the baseline fine-tuned for 10 more epochs without compression. "
@@ -535,6 +552,7 @@ def table_seeds():
           for k in range(1, 6)],
         *[(f"Residual-branch pruning, {k} branches", [get(*r) for r in branch_runs(k)], control)
           for k in range(5, 9)],
+        ("Spatial SVD, 2$\\times$ fewer MACs", svd_model(200).runs, control),
     ]
     out = []
     w = out.append

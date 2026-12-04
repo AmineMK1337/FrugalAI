@@ -39,8 +39,10 @@ BLOCK_COLORS = {1: "#c9c2f2", 2: "#a195e8", 3: "#7a68dc", 4: "#5544b8", 5: "#352
 BLOCK_HATCHES = {1: "..", 2: "//", 3: "xx", 4: "\\\\", 5: "++"}
 BRANCH_COLORS = {1: "#bfe3ea", 2: "#93cfdb", 3: "#66bacb", 4: "#3fa2b6", 5: "#2b8a9d", 6: "#1f7183",
                  7: "#165868", 8: "#0e3f4c"}  # residual-branch pruning, k branches removed (light to dark)
-SVD_COLORS = {125: "#f5dc9a", 150: "#e9bf4f", 200: "#c99a17", 300: "#8a6a0c"}  # spatial SVD, MAC target x100
-SVD_HATCHES = {125: "..", 150: "//", 200: "xx", 300: "\\\\"}
+# spatial SVD, MAC target x100: ColorBrewer "Paired" (matplotlib "Paired"), one light/dark pair per target;
+# dark = fine-tuned, light (hatched) = BN-recalibrated, no fine-tuning. Its blue pair is left out: FP32 is blue.
+SVD_COLORS = {125: ("#b2df8a", "#33a02c"), 150: ("#fdbf6f", "#ff7f00"), 200: ("#fb9a99", "#e31a1c"),
+              300: ("#cab2d6", "#6a3d9a")}
 
 
 def add_style(model):
@@ -80,7 +82,8 @@ def add_style(model):
         stage = ", BN recal., no fine-tuning" if recal else ""
         STYLE[model] = dict(label=f"Spatial SVD {target / 100:g}x (seed {seed}{stage})",
                             short=f"SVD {target / 100:g}x\ns{seed}{' recal' if recal else ''}",
-                            color=SVD_COLORS.get(target, "#c99a17"), hatch="--" if recal else SVD_HATCHES.get(target, "//"))
+                            color=SVD_COLORS.get(target, ("#fb9a99", "#e31a1c"))[0 if recal else 1],
+                            hatch="//" if recal else "")
     elif model.startswith("qat_seed"):
         STYLE[model] = dict(label=f"INT8 QAT (seed {seed})", short=f"INT8\nQAT s{seed}",
                             color={"1": "#b79ae0", "2": "#5e3a99"}.get(seed, "#8b5cc7"), hatch="...")
@@ -356,19 +359,21 @@ def comparison(split):
     eff = pd.read_csv(out / "efficiency" / f"table_{split}.csv").set_index("model")
     env = pd.read_csv(out / "environment" / f"table_{split}.csv").set_index("model")
 
-    fig, ax = plt.subplots(figsize=(fig_width(12, 0.22 * len(PERFORMANCE)), 5))
-    x, width = np.arange(len(PERFORMANCE)), 0.8 / len(MODELS)
+    metrics = {k: v for k, v in PERFORMANCE.items() if k != "melanoma_recall"}  # this figure: overall metrics only
+    fig, ax = plt.subplots(figsize=(fig_width(12, 0.22 * len(metrics)), 5))
+    x, width = np.arange(len(metrics)), 0.8 / len(MODELS)
     for k, model in enumerate(MODELS):
-        values = np.array([perf.loc[model, m] * 100 for m in PERFORMANCE])
-        errors = ci_errors(perf.loc[model])
+        values = np.array([perf.loc[model, m] * 100 for m in metrics])
+        errors = np.array([[(perf.loc[model, m] - perf.loc[model, f"{m}_ci_low"]) * 100 for m in metrics],
+                           [(perf.loc[model, f"{m}_ci_high"] - perf.loc[model, m]) * 100 for m in metrics]])
         centers = x + (k - (len(MODELS) - 1) / 2) * width
         ax.bar(centers, values, width * 0.92, yerr=errors, error_kw=dict(ecolor=INK, elinewidth=0.9, capsize=2.5),
                label=STYLE[model]["label"], **bar_style(model))
         for c, top, v in zip(centers, values + errors[1], values):  # value above the error bar, never across it
             ax.text(c, top + 1, f"{v:.1f}", ha="center", va="bottom", rotation=90, fontsize=7, color=INK,
                     bbox=dict(facecolor="white", edgecolor="none", pad=0.4, alpha=0.85), zorder=4)
-    fp32_reference(ax, x, [perf.loc["fp32", m] * 100 for m in PERFORMANCE])
-    ax.set_xticks(x, PERFORMANCE.values())
+    fp32_reference(ax, x, [perf.loc["fp32", m] * 100 for m in metrics])
+    ax.set_xticks(x, metrics.values())
     ax.set_ylim(0, 118)
     ax.set_ylabel("Score (%), macro average except accuracy")
     ax.grid(axis="x", visible=False)

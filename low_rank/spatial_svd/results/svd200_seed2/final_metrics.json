@@ -1,0 +1,112 @@
+{
+  "run": "svd200_seed2",
+  "target": 2.0,
+  "achieved_ratio_block_convs": 2.017391304347826,
+  "gmacs": 0.975550471,
+  "params": 5352519,
+  "selected_epoch": 9,
+  "baseline": {
+    "accuracy": 0.8218015665796344,
+    "balanced_accuracy": 0.7149614518412524,
+    "f1_macro": 0.710427484075019,
+    "auc_macro": 0.9634144710708736,
+    "melanoma_recall": 0.6647398843930635,
+    "specificity_macro": 0.9618740054225882,
+    "latency_ms_1t": 50.70844548754394,
+    "gmacs": 1.822320647,
+    "params": 11180103.0,
+    "size_mb": 44.800907
+  },
+  "post_svd_raw_gpu": {
+    "accuracy": 0.8302872062663186,
+    "balanced_accuracy": 0.6564182943919378,
+    "f1_macro": 0.6870108525602708,
+    "auc_macro": 0.9596830786128001,
+    "melanoma_recall": 0.49710982658959535,
+    "specificity_macro": 0.9503647315723717
+  },
+  "post_svd": null,
+  "post_finetune": {
+    "accuracy": 0.8296344647519582,
+    "balanced_accuracy": 0.7037772276147585,
+    "f1_macro": 0.7131242739924054,
+    "auc_macro": 0.962428883396863,
+    "melanoma_recall": 0.6994219653179191,
+    "specificity_macro": 0.9618154042254988,
+    "accuracy_ci": [
+      0.8107049608355091,
+      0.847911227154047
+    ],
+    "balanced_accuracy_ci": [
+      0.6568008518469088,
+      0.7524134376262349
+    ],
+    "f1_macro_ci": [
+      0.6635976622075306,
+      0.7541002249135426
+    ],
+    "auc_macro_ci": [
+      0.9543900038355284,
+      0.9698079982432628
+    ],
+    "melanoma_recall_ci": [
+      0.6271163536417773,
+      0.7630134760748366
+    ],
+    "specificity_macro_ci": [
+      0.9571431077482898,
+      0.9660751608609036
+    ],
+    "f1_macro_change_vs_fp32": 0.0026967899173864,
+    "f1_macro_paired_bootstrap_p": 0.872
+  },
+  "efficiency": {
+    "size_mb": 21.518655,
+    "params": 5352519.0,
+    "latency_median_ms_1t": 36.36453591752797,
+    "latency_median_ms_4t": 13.337393524125218,
+    "speedup_vs_fp32_1t": 1.3928689367159806,
+    "speedup_vs_fp32_4t": 1.131334805038413
+  },
+  "fp32_latency_this_session_ms_1t": 50.651032477617264,
+  "evaluation_folder": "low_rank/spatial_svd/results/evaluation_seeds",
+  "per_class": {
+    "post_finetune": {
+      "akiec": {
+        "recall": 0.7547169811320755,
+        "specificity": 0.9810682893847192,
+        "f1": 0.6611570247933886
+      },
+      "bcc": {
+        "recall": 0.8292682926829268,
+        "specificity": 0.9827586206896552,
+        "f1": 0.777142857142857
+      },
+      "bkl": {
+        "recall": 0.65625,
+        "specificity": 0.9715743440233237,
+        "f1": 0.6907894736842106
+      },
+      "df": {
+        "recall": 0.5,
+        "specificity": 0.9986737400530504,
+        "f1": 0.631578947368421
+      },
+      "mel": {
+        "recall": 0.6994219653179191,
+        "specificity": 0.9264164827078736,
+        "f1": 0.6142131979695431
+      },
+      "nv": {
+        "recall": 0.8958742632612967,
+        "specificity": 0.8735408560311284,
+        "f1": 0.9142857142857144
+      },
+      "vasc": {
+        "recall": 0.5909090909090909,
+        "specificity": 0.9986754966887416,
+        "f1": 0.7027027027027029
+      }
+    }
+  }
+}

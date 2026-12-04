@@ -1,0 +1,2 @@
+model,format,threads,energy_wh_per_1000,co2e_g_per_1000,estimated_power_w,seconds_per_run,source,grid_g_per_kwh,country
+svd200_seed2,fused + TorchScript,1,2.4984436112193524,1.4090122652088213,256.7138396509026,107.66443086997606,estimate (CodeCarbon process mode; no RAPL counter on this VM),563.956,TUN
