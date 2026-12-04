@@ -456,6 +456,9 @@ All 4 targets with seed 42; the chosen target, 2×, also with seeds 1 and 2 (fin
 
 FP32 reference: 11.18 M parameters, 1.82 GMACs, 44.8 MB, macro F1 71.04, melanoma recall 66.5. "n.s." = not significant (paired bootstrap, p ≥ 0.05).
 
+One-figure summary, FP32 vs SVD 2× (mean of 3 seeds): [results/simple/overview_validation.png](low_rank/spatial_svd/results/simple/overview_validation.png) (script: [plot_simple.py](low_rank/spatial_svd/plot_simple.py)).
+The method step by step (pipeline, one factorized convolution, the rank chosen per layer and macro F1 through the process): [results/simple/svd_process.png](low_rank/spatial_svd/results/simple/svd_process.png) (script: [plot_process.py](low_rank/spatial_svd/plot_process.py)).
+
 - **2× is the best setting:** half the MACs, 52% fewer parameters, a 2.1× smaller file and 1.39× faster on 1 thread, at no loss of macro F1: 70.98 on 3 seeds (range 70.63–71.31, p ≥ 0.84 for every seed) vs 71.04 for FP32. It is faster than the best pruning (2 blocks, 1.25×) at the same accuracy; its seed spread is small (0.7 points).
 - **3× loses 3.9 points.** Almost all of the damage comes from one layer, `layer1.0.conv1` (64 channels, 56×56): at rank 8, SVD of that layer alone costs 4.3 macro-F1 points. Its best epoch was epoch 1, so the 67.1 is also optimistic (epoch chosen on validation).
 - **The speed gain is smaller than the MAC reduction**, especially with 4 threads: two thin convolutions use the threads less well than one large one. At 1.5× the model is even 5% slower than FP32 with 4 threads.
