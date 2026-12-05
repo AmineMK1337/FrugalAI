@@ -64,6 +64,67 @@ Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then 
 \end{tabularx}
 \end{table}
 
+% ---------------------------------------------------------------- Table: validation vs test
+\begin{sidewaystable}
+\centering
+\caption{Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \%. $^{\ast}$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same direction). $^{\dagger}$: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, $\Delta$Energy: CPU, independent of the images.}
+\label{tab:val-test}
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{l cc cc cc cc cc ccc}
+\toprule
+ & \multicolumn{2}{c}{\makecell{Acc.\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{Bal.\\Acc.\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{F1\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{AUC\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{Mel.\\Rec.\,$\uparrow$}} &  &  &  \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9} \cmidrule(lr){10-11}
+\makecell[l]{\textbf{Model}} & V & T & V & T & V & T & V & T & V & T & \makecell{Speed-\\up 1T\\($\times$)} & \makecell{Size\\(MB)} & \makecell{$\Delta$\\Energy\\(\%)} \\
+\midrule
+\rowcolor{gray!12} FP32 baseline (ResNet-18) & 82.2 & 81.8 & 71.5 & 73.4 & 71.0 & 72.4 & 96.3 & 96.3 & 66.5 & 64.7 & 1.00 & 44.8 & 0 \\
+\quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 82.4 & 80.8 & 73.0 & 72.7 & 72.3 & 70.0 & 96.0 & 96.0 & 70.5 & 62.1 & 1.00 & 44.8 & $-$2 \\
+\addlinespace[2pt]
+\multicolumn{14}{l}{\textit{Quantization (INT8)}} \\
+\quad Weight-only PTQ, per-tensor$^{a}$ & 81.3 & 81.6 & 71.1 & 74.4 & 70.2 & 72.9 & 96.0$^{\ast}$ & 96.1$^{\ast}$ & 69.4 & 70.7$^{\ast}$ & 0.99 & 11.3 & 0 \\
+\quad Weight-only PTQ, per-channel$^{a}$ & 82.7 & 82.0 & 70.6 & 72.3 & 71.0 & 72.6 & 96.4$^{\ast}$ & 96.3 & 64.7 & 62.9 & 1.00 & 11.3 & $-$2 \\
+\quad Static PTQ (W8A8)$^{\dagger}$ & 82.1 & 82.0 & 71.4 & 73.4 & 70.7 & 72.6 & 96.4 & 96.3 & 66.3 & 64.1 & 7.47 & 11.3 & $-$87 \\
+\quad QAT (W8A8)$^{\dagger}$ & 82.7 & 81.7 & 70.9 & 72.3 & 71.4 & 71.9 & 96.5 & 96.2 & 73.0 & 66.7 & 7.52 & 11.3 & $-$87 \\
+\addlinespace[2pt]
+\multicolumn{14}{l}{\textit{Unstructured pruning (weights zeroed)$^{b}$, after fine-tuning}} \\
+\quad 30\% of weights zeroed & 82.8 & 81.6 & 72.6 & 72.4 & 72.4 & 70.4 & 96.2 & 96.3 & 69.9 & 62.9 & 1.00 & 44.8 & $-$2 \\
+\quad 50\% of weights zeroed & 82.0 & 80.4 & 74.9 & 73.4 & 72.8 & 69.4 & 96.0 & 96.0 & 63.6 & 53.9$^{\ast}$ & 1.00 & 44.8 & $-$4 \\
+\quad 70\% of weights zeroed$^{\dagger}$ & 83.5 & 82.1 & 73.9 & 74.5 & 74.0 & 72.6 & 96.1 & 95.8 & 69.4 & 64.3 & 1.00 & 44.8 & $-$2 \\
+\quad 90\% of weights zeroed & 79.6$^{\ast}$ & 77.2$^{\ast}$ & 75.9$^{\ast}$ & 70.8 & 71.0 & 64.8$^{\ast}$ & 95.5$^{\ast}$ & 95.1$^{\ast}$ & 75.7$^{\ast}$ & 65.9 & 1.00 & 44.8 & $-$3 \\
+\addlinespace[2pt]
+\multicolumn{14}{l}{\textit{Filter pruning (filters removed), after fine-tuning}} \\
+\quad 10\% of filters removed$^{\dagger}$ & 82.1 & 79.9 & 70.9 & 70.4 & 70.4 & 68.3 & 96.2 & 95.5 & 72.1 & 64.1 & 1.07 & 36.3 & $-$6 \\
+\quad 20\% of filters removed & 79.0$^{\ast}$ & 78.0$^{\ast}$ & 68.7 & 70.6 & 67.3 & 66.7$^{\ast}$ & 95.6$^{\ast}$ & 95.6$^{\ast}$ & 72.3 & 65.3 & 1.18 & 28.8 & $-$15 \\
+\quad 30\% of filters removed & 76.7$^{\ast}$ & 73.1$^{\ast}$ & 67.0 & 68.3$^{\ast}$ & 63.2$^{\ast}$ & 62.1$^{\ast}$ & 94.5$^{\ast}$ & 94.4$^{\ast}$ & 73.4 & 65.3 & 1.38 & 22.2 & $-$31 \\
+\quad 40\% of filters removed & 73.2$^{\ast}$ & 70.4$^{\ast}$ & 66.9$^{\ast}$ & 68.9$^{\ast}$ & 60.7$^{\ast}$ & 60.7$^{\ast}$ & 92.8$^{\ast}$ & 93.7$^{\ast}$ & 61.8 & 59.9 & 1.60 & 16.4 & $-$37 \\
+\addlinespace[2pt]
+\multicolumn{14}{l}{\textit{Block pruning (residual blocks removed), after fine-tuning}} \\
+\quad 1 block (\texttt{layer2.1})$^{\dagger}$ & 82.3 & 81.0 & 71.9 & 73.5 & 71.9 & 71.2 & 96.5 & 96.4 & 69.0 & 61.7 & 1.12 & 43.6 & $-$10 \\
+\quad 2 blocks (+\texttt{layer1.0})$^{\dagger}$ & 81.3 & 78.9$^{\ast}$ & 72.6 & 72.0 & 71.2 & 68.4 & 96.0 & 95.7 & 71.5 & 61.3 & 1.27 & 43.3 & $-$22 \\
+\quad 3 blocks (+\texttt{layer3.1})$^{\dagger}$ & 78.3$^{\ast}$ & 77.7$^{\ast}$ & 71.1 & 71.0 & 67.3 & 66.0$^{\ast}$ & 95.3$^{\ast}$ & 95.5$^{\ast}$ & 68.6 & 63.7 & 1.46 & 38.6 & $-$32 \\
+\quad 4 blocks (+\texttt{layer4.1})$^{\dagger}$ & 73.8$^{\ast}$ & 70.9$^{\ast}$ & 70.9 & 67.2$^{\ast}$ & 62.6$^{\ast}$ & 58.0$^{\ast}$ & 93.6$^{\ast}$ & 94.5$^{\ast}$ & 69.4 & 64.7 & 1.84 & 19.7 & $-$40 \\
+\quad 5 blocks (+\texttt{layer1.1})$^{\dagger}$ & 70.1$^{\ast}$ & 69.4$^{\ast}$ & 61.5$^{\ast}$ & 64.0$^{\ast}$ & 54.7$^{\ast}$ & 56.0$^{\ast}$ & 91.5$^{\ast}$ & 92.9$^{\ast}$ & 70.9 & 65.7 & 2.26 & 19.4 & $-$50 \\
+\addlinespace[2pt]
+\multicolumn{14}{l}{\textit{Residual-branch pruning (branch removed, shortcut kept), after fine-tuning$^{c}$}} \\
+\quad 5 branches (+\texttt{layer4.0})$^{\dagger}$ & 64.3$^{\ast}$ & 62.4$^{\ast}$ & 60.3$^{\ast}$ & 61.5$^{\ast}$ & 49.8$^{\ast}$ & 49.9$^{\ast}$ & 89.4$^{\ast}$ & 91.2$^{\ast}$ & 72.4 & 64.1 & 2.06 & 5.5 & $-$48 \\
+\quad 6 branches (+\texttt{layer2.0})$^{\dagger}$ & 59.7$^{\ast}$ & 59.1$^{\ast}$ & 51.8$^{\ast}$ & 52.6$^{\ast}$ & 42.7$^{\ast}$ & 43.8$^{\ast}$ & 86.0$^{\ast}$ & 88.1$^{\ast}$ & 68.8 & 60.1 & 2.44 & 4.6 & $-$54 \\
+\quad 7 branches (+\texttt{layer1.1})$^{\dagger}$ & 56.1$^{\ast}$ & 57.0$^{\ast}$ & 47.3$^{\ast}$ & 51.8$^{\ast}$ & 37.6$^{\ast}$ & 40.9$^{\ast}$ & 84.5$^{\ast}$ & 87.2$^{\ast}$ & 68.0 & 59.3 & 3.25 & 4.3 & $-$64 \\
+\quad 8 branches (+\texttt{layer3.0})$^{\dagger}$ & 53.9$^{\ast}$ & 55.3$^{\ast}$ & 42.6$^{\ast}$ & 47.7$^{\ast}$ & 32.8$^{\ast}$ & 37.0$^{\ast}$ & 82.1$^{\ast}$ & 84.3$^{\ast}$ & 56.6 & 47.7$^{\ast}$ & 4.37 & 0.8 & $-$70 \\
+\addlinespace[2pt]
+\multicolumn{14}{l}{\textit{Low-rank factorization (spatial SVD of the block convs), after fine-tuning}} \\
+\quad 1.25$\times$ fewer MACs & 82.3 & 79.8$^{\ast}$ & 72.3 & 74.2 & 71.8 & 70.2 & 96.4 & 95.2$^{\ast}$ & 71.7$^{\ast}$ & 60.5 & 1.14 & 35.9 & $-$12 \\
+\quad 1.5$\times$ fewer MACs & 82.9 & 80.6 & 71.2 & 71.5 & 71.8 & 68.9$^{\ast}$ & 96.7 & 96.1 & 72.3$^{\ast}$ & 61.7 & 1.12 & 30.1 & $-$20 \\
+\quad 2$\times$ fewer MACs$^{\dagger}$ & 82.3 & 81.5 & 70.7 & 73.1 & 71.0 & 72.2 & 96.3 & 95.8 & 72.6 & 66.9 & 1.39 & 21.5 & $-$25 \\
+\quad 3$\times$ fewer MACs & 74.9$^{\ast}$ & 73.8$^{\ast}$ & 71.5 & 68.7$^{\ast}$ & 67.1 & 62.7$^{\ast}$ & 95.3$^{\ast}$ & 94.5$^{\ast}$ & 75.1$^{\ast}$ & 71.3$^{\ast}$ & 1.67 & 14.1 & $-$36 \\
+\addlinespace[2pt]
+\multicolumn{14}{l}{\textit{Combined: spatial SVD 2$\times$ + INT8 (W8A8)}} \\
+\quad + static PTQ$^{\dagger}$ & 80.7 & 80.2 & 71.2 & 73.9 & 70.3 & 71.4 & 96.2 & 95.6$^{\ast}$ & 70.3 & 65.3 & 10.07 & 5.6 & $-$90 \\
+\quad + QAT$^{\dagger}$ & 81.9 & 81.1 & 68.3 & 71.2 & 69.8 & 71.7 & 96.1 & 95.7$^{\ast}$ & 69.0 & 63.1 & 10.06 & 5.6 & $-$90 \\
+\bottomrule
+\end{tabular}
+\end{sidewaystable}
+
 % ---------------------------------------------------------------- Table: main comparison
 \begin{sidewaystable}
 \centering

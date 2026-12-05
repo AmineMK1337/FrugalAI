@@ -45,8 +45,8 @@ SRC = {
     "LS": ROOT / "low_rank/spatial_svd/results/evaluation_seeds",  # spatial SVD 2x, seeds 1, 2
     "I": ROOT / "low_rank/spatial_svd/results/evaluation_int8",  # spatial SVD 2x + INT8 PTQ / QAT, seeds 42, 1, 2
 }
-if TEST:
-    SRC = {k: v.with_name(v.name + "_test") for k, v in SRC.items()}
+SRC_BY_SPLIT = {"validation": SRC, "test": {k: v.with_name(v.name + "_test") for k, v in SRC.items()}}
+SRC = SRC_BY_SPLIT[SPLIT]
 SVD_TARGETS = [(125, "1.25"), (150, "1.5"), (200, "2"), (300, "3")]
 PTQ_SEEDS = ROOT / "quantization/ptq/static/results/validation_results.csv"
 STAGE1 = {"F": ROOT / "pruning/structured/filter/results/comparaison/stage1_cpu_validation.csv",
@@ -78,11 +78,16 @@ def read_csv(path):
     return list(csv.DictReader(open(path)))
 
 
-def load(session, kind):
-    return {r["model"]: r for r in read_csv(SRC[session] / "comparison" / kind / f"table_{SPLIT}.csv")}
+def load(session, kind, split=SPLIT):
+    return {r["model"]: r for r in
+            read_csv(SRC_BY_SPLIT[split][session] / "comparison" / kind / f"table_{split}.csv")}
 
 
-DATA = {s: {k: load(s, k) for k in ("performance", "efficiency", "environment")} for s in SRC}
+def load_split(split):
+    return {s: {k: load(s, k, split) for k in ("performance", "efficiency", "environment")} for s in SRC}
+
+
+DATA = load_split(SPLIT)
 
 
 def get(session, model):
@@ -321,13 +326,15 @@ COLUMNS = ([(k, h, d, pct, True) for k, h, d in PERF]
 NCOL = 1 + len(COLUMNS)
 
 # (group title or None, [(label, Model, kind)]) ; kind: base | ref | method
-GROUPS = [
+def make_groups(test):
+    """The rows of the main table, built from the current DATA (static PTQ: 3 calibrations on validation only)."""
+    return [
     (None, [("FP32 baseline (ResNet-18)", Model("Q", "fp32"), "base"),
             ("FP32 control (baseline + 10 ep.)", Model("F", "control", multi=True), "ref")]),
     ("Quantization (INT8)", [
         ("Weight-only PTQ, per-tensor$^{a}$", Model("Q", "weight_only_per_tensor"), "method"),
         ("Weight-only PTQ, per-channel$^{a}$", Model("Q", "weight_only_per_channel"), "method"),
-        ("Static PTQ (W8A8)", Model("Q", "ptq_static", ptq=not TEST), "method"),
+        ("Static PTQ (W8A8)", Model("Q", "ptq_static", ptq=not test), "method"),
         ("QAT (W8A8)", Model("QS", names=QAT_RUNS), "method")]),
     ("Unstructured pruning (weights zeroed)$^{b}$, after fine-tuning", [
         (f"{s}\\% of weights zeroed", Model("U", f"sparse{s}", multi=True) if s == 70 else Model("U", f"sparse{s}_seed42"),
@@ -346,7 +353,74 @@ GROUPS = [
     ("Combined: spatial SVD 2$\\times$ + INT8 (W8A8)", [
         ("+ static PTQ", Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
         ("+ QAT", Model("I", names=[f"svd200_seed{s}_qat" for s in SEEDS]), "method")]),
-]
+    ]
+
+
+GROUPS = make_groups(TEST)
+
+
+def groups_of_split(split):
+    """make_groups() on the data of `split` (DATA is swapped, then restored)."""
+    global DATA
+    saved, DATA = DATA, load_split(split)
+    try:
+        return make_groups(split == "test")
+    finally:
+        DATA = saved
+
+
+# ================================================================ Table: validation vs test
+VT_PERF = [("accuracy", "Acc."), ("balanced_accuracy", "Bal.\\\\Acc."), ("f1_macro", "F1"), ("auc_macro", "AUC"),
+           ("melanoma_recall", "Mel.\\\\Rec.")]
+VT_EFF = [("speedup_vs_fp32_1t", "Speed-\\\\up 1T\\\\($\\times$)", fmt(2)), ("size_mb", "Size\\\\(MB)", fmt(1)),
+          ("energy_wh_per_1000_change_vs_fp32_pct", "$\\Delta$\\\\Energy\\\\(\\%)", signed)]
+
+
+def table_val_test():
+    val, test = groups_of_split("validation"), groups_of_split("test")
+    ncol = 1 + 2 * len(VT_PERF) + len(VT_EFF)
+    out = []
+    w = out.append
+    w("% ---------------------------------------------------------------- Table: validation vs test")
+    w("\\begin{sidewaystable}")
+    w("\\centering")
+    w("\\caption{Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test "
+      "split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \\%. "
+      f"$^{{\\ast}}$: significant vs.\\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same "
+      f"direction). {AVG}: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, "
+      "$\\Delta$Energy: CPU, independent of the images.}")
+    w("\\label{tab:val-test}")
+    w("\\scriptsize")
+    w("\\setlength{\\tabcolsep}{2.0pt}")
+    w("\\renewcommand{\\arraystretch}{1.1}")
+    w("\\begin{tabular}{l " + " ".join(["cc"] * len(VT_PERF)) + " " + "c" * len(VT_EFF) + "}")
+    w("\\toprule")
+    w(" & " + " & ".join(f"\\multicolumn{{2}}{{c}}{{\\makecell{{{h}\\,$\\uparrow$}}}}" for _, h in VT_PERF)
+      + " & " * len(VT_EFF) + " \\\\")
+    w(" ".join(f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(VT_PERF))))
+    w("\\makecell[l]{\\textbf{Model}} & " + " & ".join(["V & T"] * len(VT_PERF)) + " & "
+      + " & ".join(f"\\makecell{{{h}}}" for _, h, _ in VT_EFF) + " \\\\")
+    w("\\midrule")
+    for (title, items_v), (_, items_t) in zip(val, test):
+        if title:
+            w("\\addlinespace[2pt]")
+            w(f"\\multicolumn{{{ncol}}}{{l}}{{\\textit{{{title}}}}} \\\\")
+        for (lab, mv, kind), (_, mt, _) in zip(items_v, items_t):
+            label = ("" if kind == "base" else "\\quad ") + lab + (AVG if mv.averaged else "")
+            cells = [label]
+            for key, _ in VT_PERF:
+                for m in (mv, mt):
+                    text = pct(m.row[key])
+                    if kind != "base" and m.significant(key):
+                        text += "$^{\\ast}$"
+                    cells.append(text)
+            cells += [f(mv.row[key]) for key, _, f in VT_EFF]
+            w(("\\rowcolor{gray!12} " if kind == "base" else "") + " & ".join(cells) + " \\\\")
+    w("\\bottomrule")
+    w("\\end{tabular}")
+    w("\\end{sidewaystable}")
+    w("")
+    return out
 
 
 def table_main():
@@ -636,7 +710,7 @@ def main():
     lines = (["% Generated by evaluation/tables/make_comparison_table.py -- do not edit by hand.",
               "% Needs in the preamble: booktabs, makecell, threeparttable, rotating, tabularx, amssymb,",
               "% \\usepackage[table]{xcolor} and \\newcolumntype{L}{>{\\raggedright\\arraybackslash}X}", ""]
-             + table_setup() + table_variants() + table_main() + ([] if TEST else table_before_after())
+             + table_setup() + table_variants() + table_val_test() + table_main() + ([] if TEST else table_before_after())
              + table_seeds())
     name = "comparison_table_test" if TEST else "comparison_table"
     (HERE / f"{name}.tex").write_text("\n".join(lines) + "\n")

@@ -516,6 +516,7 @@ Every result above is on the validation split, which was also used for every cho
 - **Speed and energy re-measured on test images for the finalists.** FP32, INT8 static PTQ, INT8 QAT, SVD 2× and SVD 2× + PTQ (3 seeds) were evaluated again with the full CPU protocol on the test images, scores included ([evaluation_finalists_test/](low_rank/spatial_svd/results/evaluation_finalists_test/)). The CPU test scores equal the GPU ones (largest difference 2e-6). Speed and energy agree with the validation measurements: SVD 2× + PTQ is 10.1× faster at 1 thread (5.04 ms vs 51.1 ms for FP32), 7.2–7.9× at 4 threads, and uses an estimated 90.5% less energy; INT8 PTQ / QAT 7.4–7.5×, SVD 2× 1.37×.
 - **Tables:**
   - [validation_vs_test.md](evaluation/tables/validation_vs_test.md): the chosen setting of each method on both splits;
+  - [comparison_table.pdf](evaluation/tables/comparison_table.pdf), table 3 (also in the test PDF): **every model on the validation and the test split side by side**, with speed-up, size and energy;
   - [comparison_table_test.pdf](evaluation/tables/comparison_table_test.pdf): every model, test split;
   - [low_rank/spatial_svd/comparaison/](low_rank/spatial_svd/comparaison/): the final model, all metric types (`*_test`).
 - **Plots:** seeds of the same setting averaged into one entry, labelled with its seeds, for the validation and the test sessions ([evaluation/replot_seed_means.py](evaluation/replot_seed_means.py)). Sessions holding seeds 1 and 2 only show the mean of those two; the 3-seed means are in the tables.
