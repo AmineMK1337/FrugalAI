@@ -23,7 +23,8 @@ pruning/
   structured/block_scoring.py   ranking code shared by the two block methods
 low_rank/
   spatial_svd/                  spatial SVD of the block convs; results/evaluation/, evaluation_seeds/;
-                                SVD 2× + INT8 (quantize_ptq.py): results/ptq/, results/evaluation_int8/
+                                SVD 2× + INT8 (quantize_ptq.py, qat_svd.py): results/ptq/, results/qat/,
+                                results/evaluation_int8/
   tucker2/                      Tucker-2 speed check (random weights, timing only)
 evaluation/                     shared by every technique
   evaluate.py                   the CPU evaluation protocol (section 5)
@@ -416,7 +417,7 @@ Best setting of each method without a significant loss of macro F1 against FP32 
 - **Quantization is the far better single technique on this CPU:** INT8 QAT (or static PTQ, with no training at all) is 7.5× faster, 4× smaller and uses an estimated 87% less energy, at the FP32 macro F1.
 - **The best pruning method is whole-block pruning (2 blocks):** 1.25× faster at no loss. Unstructured pruning keeps or even raises accuracy but gives no speed or energy gain (dense kernels); filter pruning gains little before it loses accuracy.
 - **Spatial SVD 2× is the best FP32 method:** 1.39× faster, a 2.1× smaller file and 25% less energy at no loss (70.98 on 3 seeds), ahead of whole-block pruning.
-- **They combine well.** Spatial SVD 2× followed by INT8 static PTQ (section 14) is 10.1× faster than FP32 (5.05 ms vs 6.8 ms for INT8 alone), 8× smaller (5.6 MB) and uses an estimated 90% less energy, with no significant loss of macro F1 (70.28 on 3 seeds). Plain accuracy drops by 2 points for 2 of the 3 seeds (significant); QAT on the SVD model is the next step to recover it.
+- **They combine well.** Spatial SVD 2× followed by INT8 static PTQ (section 14) is 10.1× faster than FP32 (5.05 ms vs 6.8 ms for INT8 alone), 8× smaller (5.6 MB) and uses an estimated 90% less energy, with no significant loss of macro F1 (70.28 on 3 seeds). Plain accuracy drops by 2 points for 2 of the 3 seeds (significant). QAT on the SVD model recovers plain accuracy but significantly lowers balanced accuracy for 2 seeds, so static PTQ is kept.
 - **Limits.** All numbers are on the validation split, which was also used to pick epochs (slightly optimistic). The fine-tuning length (10 epochs) was fixed for every method, not tuned, and many heavy-pruning runs were still improving at epoch 10, so their losses may be overestimated. Energy is estimated from run time (no power counter).
 
 ### Seed coverage
@@ -481,29 +482,35 @@ Before implementing a second low-rank method, its possible speed was measured: T
 
 Tucker-2 is a little faster on 1 thread (about 4% at 2×, 10% at 3×; its rounded ranks even give it slightly more MACs: 1.47/1.95/2.89×) and clearly slower on 4 threads (three thin layers in a row use the threads poorly). At equal MACs the gain is too small to justify training it; the only case worth an accuracy test is 3× (1.87× on 1 thread, where spatial SVD 3× lost 3.9 points).
 
-## 14. Combining: spatial SVD 2× + INT8 static PTQ
+## 14. Combining: spatial SVD 2× + INT8 (static PTQ and QAT)
 
-The two kinds of compression act on different things: spatial SVD reduces the **number** of operations (half the MACs and parameters), INT8 the **cost** of each one (8-bit weights and activations, integer kernels). Here the three fine-tuned SVD 2× models (seeds 42, 1, 2) are quantized with **exactly the static-PTQ recipe of section 6**: eager mode, x86 engine, `get_default_qconfig` (weights INT8 per channel, activations INT8), calibrated on the same 1,000 class-stratified training images (calibration seed 42, as the saved `ptq_static` model); no training. Before quantization every Conv-BN(-ReLU) is fused; in a factorized conv the BatchNorm (and, after `conv1`, the ReLU) is fused with the 1×3 conv, and the output of the 3×1 conv becomes an INT8 activation of its own. Script: [quantize_ptq.py](low_rank/spatial_svd/quantize_ptq.py). Checks: all 36 conv/linear layers are INT8 with per-channel weights, each saved TorchScript file reloads to identical outputs, the FP32 SVD models are unchanged, and the CPU evaluation reproduces the script's accuracies exactly.
+The two kinds of compression act on different things: spatial SVD reduces the **number** of operations (half the MACs and parameters), INT8 the **cost** of each one (8-bit weights and activations, integer kernels). The three fine-tuned SVD 2× models (seeds 42, 1, 2) were quantized in two ways, each with **exactly the recipe of section 6**:
 
-All models below were evaluated **in one session** (protocol of section 5): [results/evaluation_int8/](low_rank/spatial_svd/results/evaluation_int8/).
+- **Static PTQ** ([quantize_ptq.py](low_rank/spatial_svd/quantize_ptq.py)): eager mode, x86 engine, `get_default_qconfig` (weights INT8 per channel, activations INT8), calibrated on the same 1,000 class-stratified training images (calibration seed 42) as the saved `ptq_static` model; no training. Before quantization every Conv-BN(-ReLU) is fused; in a factorized conv the BatchNorm (and, after `conv1`, the ReLU) is fused with the 1×3 conv, and the output of the 3×1 conv becomes an INT8 activation of its own.
+- **QAT** ([qat_svd.py](low_rank/spatial_svd/qat_svd.py), reusing [qat.py](quantization/qat/qat.py)): the same fusion in QAT form, observers initialized from the static-PTQ calibration (checked: before training the QAT model gives exactly the SVD + PTQ predictions), then 10 epochs with the QAT schedule of section 6 (lr 1e-5, cosine, BatchNorm frozen and observers off for the last 3 epochs), training seed = the SVD model's seed, CPU; the final (epoch-10) model is kept.
 
-| Model | Macro F1 | Accuracy | Latency, 1 thread | Speed-up | 4 threads | Size (MB) | Peak RAM (MB) | Energy |
-|---|---|---|---|---|---|---|---|---|
-| FP32 | 71.04 | 82.2 | 51.0 ms | 1× | 14.6 ms (1×) | 44.8 | 78 | – |
-| Spatial SVD 2× (seed 42) | 70.63 | 81.5 | 36.6 ms | 1.39× | 12.2 ms (1.20×) | 21.5 | 59 | −24% |
-| INT8 static PTQ | 70.72 | 82.4 | 6.8 ms | 7.53× | 2.10 ms (6.95×) | 11.3 | 53 | −86% |
-| INT8 QAT | 71.18 | 82.7 | 6.8 ms | 7.50× | 2.11 ms (6.94×) | 11.3 | 53 | −86% |
-| **SVD 2× + INT8 PTQ** (3 seeds) | **70.28** [69.70–70.59] | 80.7 [80.2–81.8] | **5.05 ms** | **10.1×** | **1.87 ms (7.8×)** | **5.6 (8×)** | **48** | **−90%** |
+Checks: all 36 conv/linear layers are INT8 with per-channel weights, each saved TorchScript file reloads to identical outputs, the FP32 SVD models are unchanged, and the CPU evaluation reproduces the accuracies saved by both scripts exactly.
 
-- **The gains multiply.** On top of INT8, SVD 2× adds a further 1.34× on 1 thread (5.05 vs 6.8 ms; 1.39× in FP32) and 1.12× on 4 threads. The three seeds time within 0.04 ms of each other.
-- **Smallest and leanest model of the project:** 5.6 MB (half of INT8 alone, 8× smaller than FP32) and the lowest peak memory (48 MB).
-- **Macro F1: no significant loss** for any seed (p = 0.48–0.81); balanced accuracy, AUC and melanoma recall are not significantly changed either. Quantizing costs 0.7 points on average over the SVD models (−0.04, −1.29, −0.75), similar to static PTQ of FP32 (−0.3).
-- **Plain accuracy drops by 2.0 points for seeds 42 and 1** (82.2 → 80.2, p = 0.012 and 0.018, significant), not for seed 2 (81.8). The class-balanced metrics do not move, so quantization mainly shifts predictions of the majority class (benign nevi) without hurting the rare classes.
-- **Next: QAT of SVD 2×.** On FP32, QAT recovered what static PTQ lost at the same speed (71.18 vs 70.72); it should do the same here.
+All models below were evaluated **in one session** (protocol of section 5): [results/evaluation_int8/](low_rank/spatial_svd/results/evaluation_int8/). SVD + INT8 rows: mean of 3 seeds [range]; plots show each of them as one mean-of-3-seeds entry.
+
+| Model | Macro F1 | Accuracy | Balanced accuracy | Latency, 1 thread | Speed-up | 4 threads | Size (MB) | Peak RAM (MB) | Energy |
+|---|---|---|---|---|---|---|---|---|---|
+| FP32 | 71.04 | 82.2 | 71.5 | 50.9 ms | 1× | 14.9 ms (1×) | 44.8 | 78 | – |
+| Spatial SVD 2× (seed 42) | 70.63 | 81.5 | 70.2 | 36.7 ms | 1.39× | 13.5 ms (1.10×) | 21.5 | 59 | −27% |
+| INT8 static PTQ | 70.72 | 82.4 | 71.2 | 6.8 ms | 7.44× | 2.12 ms (7.0×) | 11.3 | 53 | −87% |
+| INT8 QAT | 71.18 | 82.7 | 71.0 | 6.8 ms | 7.50× | 2.14 ms (6.9×) | 11.3 | 53 | −87% |
+| **SVD 2× + INT8 static PTQ** | **70.28** [69.70–70.59] | 80.7 [80.2–81.8] | **71.3** [70.5–71.7] | **5.05 ms** | **10.1×** | **1.88 ms (7.9×)** | **5.6 (8×)** | **47** | **−90%** |
+| SVD 2× + INT8 QAT | 69.83 [68.33–71.37] | 81.9 [80.6–82.6] | 68.3 [66.7–70.4] | 5.05 ms | 10.1× | 1.89 ms (7.9×) | 5.6 (8×) | 47 | −90% |
+
+- **The gains multiply.** On top of INT8, SVD 2× adds a further 1.35× on 1 thread (5.05 vs 6.8 ms; 1.39× in FP32) and 1.13× on 4 threads. PTQ and QAT give the same speed (same INT8 architecture), and the 6 models time within 0.06 ms of each other.
+- **Smallest and leanest model of the project:** 5.6 MB (half of INT8 alone, 8× smaller than FP32) and the lowest peak memory (47 MB).
+- **Static PTQ keeps every class-balanced metric:** macro F1, balanced accuracy, AUC and melanoma recall are not significantly changed for any seed (p ≥ 0.43, melanoma p ≥ 0.05). Plain accuracy drops by 2.0 points for seeds 42 and 1 (p = 0.012 and 0.018), not for seed 2: quantization mainly shifts predictions of the majority class (benign nevi), without hurting the rare classes.
+- **QAT does not help here, unlike on FP32.** It brings plain accuracy back (81.9; no seed significantly below FP32), but at the cost of the rare classes: balanced accuracy is **significantly lower for 2 of 3 seeds** (67.8 and 66.7; p = 0.036 and 0.010; AUC too for seed 2), and its macro F1 varies much more between seeds (68.3–71.4). The SVD model has already been fine-tuned for 10 epochs; 10 more epochs of QAT mostly re-weight the classes, which the macro metrics of this project penalize.
+- **Chosen combined model: SVD 2× + INT8 static PTQ:** 10× faster, 8× smaller, 90% less energy, no significant change in any class-balanced metric, and no training beyond the SVD fine-tuning.
 
 ## Next steps
 
-- QAT of spatial SVD 2× (3 seeds), to recover the 2-point accuracy drop of static PTQ (section 14) at the same 10× speed.
+- **Final test-set evaluation** of the chosen models, once (FP32, INT8 QAT, whole-block pruning 2 blocks, spatial SVD 2×, SVD 2× + INT8 static PTQ): every number so far is on the validation split, also used to pick epochs.
 - Tucker-2 at 3× only if needed: an accuracy probe (factorize, recalibrate BatchNorm, no fine-tuning) before any training (section 13).
 - Seeds 1 and 2 for filter pruning 20%, the only borderline setting with a single seed (2 training runs + 1 CPU evaluation, under 1 hour).
 - Longer fine-tuning (e.g. 30 epochs) for the borderline pruning settings (3 blocks, 20% filters), to check whether their loss is due to too short a fine-tuning.
@@ -529,12 +536,14 @@ python evaluation/evaluate.py --models fp32 svd125_seed42_recal svd125_seed42 sv
 python low_rank/spatial_svd/compress_spatial_svd.py --report
 ```
 
-**SVD 2× + INT8 static PTQ (section 14)** and the **Tucker-2 speed check** (CPU only):
+**SVD 2× + INT8 static PTQ and QAT (section 14)** and the **Tucker-2 speed check** (CPU only). evaluate.py draws one entry per seed; the section-14 plots average the seeds with `plot_results.main(..., groups={"svd200_ptq_mean3": [...], "svd200_qat_mean3": [...]})`:
 
 ```bash
 CUDA_VISIBLE_DEVICES="" python low_rank/spatial_svd/quantize_ptq.py --target 2 --seeds 42 1 2
+CUDA_VISIBLE_DEVICES="" python low_rank/spatial_svd/qat_svd.py --target 2 --seeds 42 1 2 --device cpu   # about 50 min
 CUDA_VISIBLE_DEVICES="" python evaluation/evaluate.py --models fp32 ptq_static qat svd200_seed42 svd200_seed42_ptq \
-    svd200_seed1_ptq svd200_seed2_ptq --results-dir low_rank/spatial_svd/results/evaluation_int8   # about 45 min
+    svd200_seed1_ptq svd200_seed2_ptq svd200_seed42_qat svd200_seed1_qat svd200_seed2_qat \
+    --results-dir low_rank/spatial_svd/results/evaluation_int8   # about 70 min
 CUDA_VISIBLE_DEVICES="" python low_rank/tucker2/speed_check.py   # about 15 min
 ```
 

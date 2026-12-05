@@ -1,0 +1,35 @@
+{
+  "run": "svd200_seed2_qat",
+  "training_seed": 2,
+  "calibration_seed": 42,
+  "start_model": "low_rank/spatial_svd/models/svd200_seed2_selected.pt",
+  "activation_observers_copied": 45,
+  "weight_observers_copied": 36,
+  "epoch0_vs_static_ptq": {
+    "identical_predictions_pct": 100.0,
+    "max_abs_logit_difference": 0.0
+  },
+  "int8_layers": 36,
+  "fusion": "fuse_for_qat (ConvBn(ReLU)2d; BN with the 1x3 conv of a pair)",
+  "qconfig": "get_default_qat_qconfig('x86')",
+  "epochs": 10,
+  "lr": 1e-05,
+  "schedule": "as quantization/qat/qat.py: 1-2 constant, 3-7 cosine, 8-10 BN frozen + observers off",
+  "lr_per_epoch": {
+    "1": 1e-05,
+    "2": 1e-05,
+    "3": 1e-05,
+    "4": 9.619397662556434e-06,
+    "5": 8.535533905932739e-06,
+    "6": 6.913417161825449e-06,
+    "7": 5e-06,
+    "8": 3.0865828381745515e-06,
+    "9": 1.4644660940672628e-06,
+    "10": 3.8060233744356634e-07
+  },
+  "batch_size": 32,
+  "device_training": "cpu",
+  "saved_model": "final model (epoch 10), no epoch selection",
+  "date_utc": "2026-12-05T14:01:04+00:00",
+  "torch": "2.12.0+cu126"
+}

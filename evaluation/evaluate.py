@@ -223,13 +223,16 @@ for _path in sorted((LOW_RANK / "models").glob("svd*_seed*_selected.pt")):  # sv
                 state=None, module=saved_module(_file), unfused=saved_module(_file), file=_file,
                 note=f"FP32, spatial SVD of the block 3x3 convs (target {int(_name[3:].split('_')[0]) / 100}x MACs), "
                      + ("BatchNorm recalibrated, not fine-tuned" if _stage else "best validation macro F1 epoch"))
-for _path in sorted((LOW_RANK / "models").glob("svd*_seed*_ptq_int8.pt")):  # svd<100t>_seed<s>_ptq
+for _path in sorted([*(LOW_RANK / "models").glob("svd*_seed*_ptq_int8.pt"),
+                     *(LOW_RANK / "models").glob("svd*_seed*_qat_int8.pt")]):  # svd<100t>_seed<s>_{ptq,qat}
     _name = _path.name[:-len("_int8.pt")]
     _fp32 = _path.with_name(_name[:-len("_ptq")] + "_selected.pt")
     MODELS[_name] = dict(
         state=None, unfused=None, file=_path, arch=saved_module(_fp32),
-        note=f"INT8 weights and activations (x86 engine): static PTQ of {_fp32.stem} (spatial SVD, target "
-             f"{int(_name[3:].split('_')[0]) / 100}x MACs), calibrated on 1,000 train images (seed 42)")
+        note=f"INT8 weights and activations (x86 engine): "
+             + ("static PTQ" if _name.endswith("_ptq") else "QAT (10 epochs, final model)")
+             + f" of {_fp32.stem} (spatial SVD, target {int(_name[3:].split('_')[0]) / 100}x MACs), "
+             "observers/calibration from 1,000 train images (seed 42)")
 
 
 def export_torchscript(workdir):
@@ -339,14 +342,15 @@ def check_against_earlier_results(overall):
     """Fusing changes only rounding, so performance must equal the results saved when the models were made
     (exactly for prediction-based metrics; AUC, which uses probabilities, up to 1e-4)."""
     tolerance = {m: 1e-9 for m in PERFORMANCE} | {"auc_macro": 1e-4}
-    for name in (n for n in MODELS if n.endswith("_ptq")):  # INT8 SVD: saved by quantize_ptq.py (same CPU engine)
-        saved = pd.read_csv(LOW_RANK / "results/ptq/validation_results.csv").set_index("model").loc[name]
+    for name in (n for n in MODELS if n.endswith(("_ptq", "_qat")) and n.startswith("svd")):
+        # INT8 SVD: saved by quantize_ptq.py / qat_svd.py (same CPU engine)
+        saved = pd.read_csv(LOW_RANK / f"results/{name[-3:]}/validation_results.csv").set_index("model").loc[name]
         for metric in (m for m in PERFORMANCE if m in saved):
             if abs(overall[name][metric] - saved[metric]) > tolerance[metric]:
                 sys.exit(f"CHECK FAILED: {name} {metric} differs from {LOW_RANK}/results/ptq")
-        print(f"{name}: performance equals the quantize_ptq.py validation result", flush=True)
+        print(f"{name}: performance equals the result saved when it was made", flush=True)
     for name in (n for n in MODELS if n.startswith(("pruned", "control", "sparse", "blocks", "branches", "svd"))
-                 and not n.endswith("_ptq")):
+                 and not n.endswith(("_ptq", "_qat"))):
         # saved by prune.py from GPU logits: a prediction near a tie may flip on the CPU, so allow 2 images
         source = RESIDUAL_BRANCH if name.startswith("branches") else LOW_RANK if name.startswith("svd") else \
             {"sparse": UNSTRUCTURED, "blocks": WHOLE_BLOCK}.get(name[:6], PRUNING)

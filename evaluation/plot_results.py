@@ -11,6 +11,7 @@ Each model keeps the same colour, hatch and marker in every plot, so the figures
 Usage: python evaluation/plot_results.py [--split validation|test]
 """
 import argparse
+import re
 from pathlib import Path
 
 import matplotlib
@@ -77,13 +78,13 @@ def add_style(model):
                             hatch=BLOCK_HATCHES.get(k, "//"))
     elif model.startswith("svd"):
         target = int(model[len("svd"):].split("_")[0])
-        recal, ptq = model.endswith("_recal"), model.endswith("_ptq")
+        recal, ptq, qat = model.endswith("_recal"), model.endswith("_ptq"), model.endswith("_qat")
         seed = seed.split("_")[0]
         stage = ", BN recal., no fine-tuning" if recal else ""
-        STYLE[model] = dict(label=f"Spatial SVD {target / 100:g}x{' + INT8 static PTQ' if ptq else ''} (seed {seed}{stage})",
-                            short=f"SVD {target / 100:g}x\ns{seed}{' recal' if recal else ' INT8' if ptq else ''}",
+        STYLE[model] = dict(label=f"Spatial SVD {target / 100:g}x{' + INT8 static PTQ' if ptq else ' + INT8 QAT' if qat else ''} (seed {seed}{stage})",
+                            short=f"SVD {target / 100:g}x\ns{seed}{' recal' if recal else ' PTQ' if ptq else ' QAT' if qat else ''}",
                             color=SVD_COLORS.get(target, ("#fb9a99", "#e31a1c"))[0 if recal else 1],
-                            hatch="//" if recal else "xx" if ptq else "")
+                            hatch="//" if recal else "xx" if ptq else "..." if qat else "")
     elif model.startswith("qat_seed"):
         STYLE[model] = dict(label=f"INT8 QAT (seed {seed})", short=f"INT8\nQAT s{seed}",
                             color={"1": "#b79ae0", "2": "#5e3a99"}.get(seed, "#8b5cc7"), hatch="...")
@@ -353,11 +354,26 @@ def vs_fp32_tables(model, split):
 
 # ── Comparison ───────────────────────────────────────────────────────────────
 
-def comparison(split):
-    out = RESULTS / "comparison"
-    perf = pd.read_csv(out / "performance" / f"table_{split}.csv").set_index("model")
-    eff = pd.read_csv(out / "efficiency" / f"table_{split}.csv").set_index("model")
-    env = pd.read_csv(out / "environment" / f"table_{split}.csv").set_index("model")
+GROUPS = {}  # name -> runs averaged into one entry of the comparison plots (several seeds of one model)
+
+
+def averaged(table):
+    """Each group of GROUPS becomes one row: the mean of its runs (numeric columns; text from the first run)."""
+    for name, runs in GROUPS.items():
+        row = table.loc[runs].mean(numeric_only=True)
+        for col in table.columns.difference(row.index):
+            row[col] = table.loc[runs[0], col]
+        table.loc[name] = row
+    return table
+
+
+def comparison(split, out=None):
+    """Reads RESULTS/comparison; writes the plots there, or under `out` if given."""
+    tables = RESULTS / "comparison"
+    out = Path(out) if out is not None else tables
+    perf = averaged(pd.read_csv(tables / "performance" / f"table_{split}.csv").set_index("model"))
+    eff = averaged(pd.read_csv(tables / "efficiency" / f"table_{split}.csv").set_index("model"))
+    env = averaged(pd.read_csv(tables / "environment" / f"table_{split}.csv").set_index("model"))
 
     metrics = {k: v for k, v in PERFORMANCE.items() if k != "melanoma_recall"}  # this figure: overall metrics only
     fig, ax = plt.subplots(figsize=(fig_width(12, 0.22 * len(metrics)), 5))
@@ -379,7 +395,8 @@ def comparison(split):
     ax.grid(axis="x", visible=False)
     ax.set_title(f"Performance, all models ({FORMAT}, {split})", loc="left")
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=legend_columns(), fontsize=9)
-    ax.text(0, -0.13, "Error bars: 95% bootstrap CI (1,000 resamples). Dashed line: FP32 level.",
+    ax.text(0, -0.13, "Error bars: 95% bootstrap CI (1,000 resamples)" + ("; for a mean of seeds, the mean of the "
+            "seeds' CI bounds" if GROUPS else "") + ". Dashed line: FP32 level.",
             transform=ax.transAxes, fontsize=8, color=NOTE)
     save(fig, out / "performance", "metrics_all_models", split)
 
@@ -395,7 +412,9 @@ def comparison(split):
             ax.text(0, -0.24, note, transform=ax.transAxes, fontsize=8, color=NOTE)
         save(fig, out / "efficiency", name, split)
 
-    samples = pd.concat([read(m, "efficiency", "latency_samples", split) for m in MODELS])
+    samples = pd.concat([read(m, "efficiency", "latency_samples", split) for m in MODELS if m not in GROUPS]
+                        + [read(r, "efficiency", "latency_samples", split).assign(model=g)  # pooled over the seeds
+                           for g, runs in GROUPS.items() for r in runs])
     if len(MODELS) <= 6:  # side by side
         fig, axes = plt.subplots(1, len(THREADS), figsize=(14, 4.6))
     else:  # many models: one panel per row, so each panel keeps a readable width
@@ -436,18 +455,34 @@ def comparison(split):
         save(fig, out / "environment", name, split)
 
 
-def main(split="validation", results=None, models=None):
-    global RESULTS, MODELS
+def main(split="validation", results=None, models=None, groups=None, out=None, per_model=True):
+    """groups: {name: [runs]} drawn as ONE entry (mean of the runs, e.g. of several seeds) in the comparison plots,
+    in place of the runs; each run keeps its own per-model plots (one seed each).
+    out: folder for the comparison plots (default RESULTS/comparison); per_model=False skips the per-model plots."""
+    global RESULTS, MODELS, GROUPS
     if results is not None:
         RESULTS = Path(results)
     if models is not None:
         for m in models:
             add_style(m)
         MODELS = list(models)
-    for model in MODELS:
+    GROUPS = dict(groups or {})
+    for model in MODELS if per_model else []:
         model_plots(model, split)
-    comparison(split)
-    print(f"Plots written under {RESULTS}", flush=True)
+    for name, runs in GROUPS.items():  # style of the first run, labelled as a mean
+        first = STYLE[runs[0]]
+        STYLE[name] = dict(first, label=re.sub(r"seed \d+", f"mean of {len(runs)} seeds", first["label"]),
+                           short=re.sub(r"s\d+", f"mean{len(runs)}", first["short"]))
+    members = {r for runs in GROUPS.values() for r in runs}
+    individual = MODELS
+    MODELS = []
+    for m in individual:  # the group takes the place of its first run; its other runs are left out
+        group = next((g for g, runs in GROUPS.items() if m == runs[0]), None)
+        if group or m not in members:
+            MODELS.append(group or m)
+    comparison(split, out)
+    MODELS = individual
+    print(f"Plots written under {out or RESULTS}", flush=True)
 
 
 if __name__ == "__main__":
