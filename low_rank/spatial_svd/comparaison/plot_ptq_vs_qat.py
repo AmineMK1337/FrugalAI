@@ -8,8 +8,9 @@ Right:  efficiency (size, latency at 1 and 4 threads, peak RAM, energy): means, 
 Reads results/evaluation_int8/comparison/*/table_validation.csv (one evaluation session for all models).
 Writes low_rank/spatial_svd/comparaison/svd_ptq_vs_qat_validation.{png,pdf}.
 
-Usage: python low_rank/spatial_svd/comparaison/plot_ptq_vs_qat.py
+Usage: python low_rank/spatial_svd/comparaison/plot_ptq_vs_qat.py [--split validation|test]
 """
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -20,7 +21,9 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 OUT = Path(__file__).resolve().parent
-RESULTS = OUT.parent / "results" / "evaluation_int8" / "comparison"
+SPLIT = "test" if "--split" in sys.argv and sys.argv[sys.argv.index("--split") + 1] == "test" else "validation"
+N_IMAGES = "1,502" if SPLIT == "test" else "1,532"
+RESULTS = OUT.parent / "results" / ("evaluation_int8_test" if SPLIT == "test" else "evaluation_int8") / "comparison"
 SEEDS = (42, 1, 2)
 # same colour and hatch as INT8 static PTQ / INT8 QAT in evaluation/plot_results.py
 PTQ = dict(label="SVD 2× + INT8 static PTQ", color="#e87ba4", hatch="xx")
@@ -36,7 +39,7 @@ EFFICIENCY = [("size_mb", "Size (MB)", "{:.2f}"), ("latency_median_ms_1t", "Late
 
 
 def load(kind):
-    table = pd.read_csv(RESULTS / kind / "table_validation.csv")
+    table = pd.read_csv(RESULTS / kind / f"table_{SPLIT}.csv")
     if "threads" in table:
         table = table[table["threads"] == 1]
     return table.set_index("model")
@@ -71,7 +74,7 @@ def main():
             ax1.text(bar.get_x() + bar.get_width() / 2, v + 0.6, f"{v:.1f}", ha="center", va="bottom", fontsize=8)
     ax1.set_xticks(x, [label.replace(" ", "\n", 1) for _, label in METRICS], fontsize=9)
     ax1.set_ylim(50, 102)
-    ax1.set_ylabel("Validation score (%)")
+    ax1.set_ylabel(f"{SPLIT.capitalize()} score (%)")
     ax1.grid(axis="y", color=GRID)
     ax1.set_axisbelow(True)
     ax1.legend(loc="upper left", fontsize=8.5, frameon=False, ncol=2, bbox_to_anchor=(0, 1.12))
@@ -123,12 +126,12 @@ def main():
              transform=ax3.transAxes, fontsize=8.5, color=MUTED, va="top")
     ax3.set_title("Efficiency, mean of 3 seeds", loc="left", fontsize=11, fontweight="semibold")
 
-    fig.suptitle("Spatial SVD 2× + INT8: static PTQ vs QAT (validation set, 1,532 images)", x=0.05, ha="left",
+    fig.suptitle(f"Spatial SVD 2× + INT8: static PTQ vs QAT ({SPLIT} set, {N_IMAGES} images)", x=0.05, ha="left",
                  fontsize=13, fontweight="semibold", y=1.0)
     OUT.mkdir(parents=True, exist_ok=True)
     for ext in ("png", "pdf"):
-        fig.savefig(OUT / f"svd_ptq_vs_qat_validation.{ext}", dpi=200, bbox_inches="tight")
-    print("wrote", OUT / "svd_ptq_vs_qat_validation.png")
+        fig.savefig(OUT / f"svd_ptq_vs_qat_{SPLIT}.{ext}", dpi=200, bbox_inches="tight")
+    print("wrote", OUT / f"svd_ptq_vs_qat_{SPLIT}.png")
     print(pd.DataFrame({"ptq_mean": ptq.mean(), "qat_mean": qat.mean(), "diff_mean": mean,
                         "diff_min": diff.min(axis=0), "diff_max": diff.max(axis=0)}).round(2))
 

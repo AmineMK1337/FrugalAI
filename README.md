@@ -2,7 +2,7 @@
 
 Skin-lesion classification on HAM 10000 with a fine-tuned ResNet-18. This page summarizes the work so far: the data split, fine-tuning, and the evaluation of the FP32 baseline against its INT8 versions: weight-only quantization, per-channel and per-tensor ([quantization/ptq/weight_only/](quantization/ptq/weight_only/)), static post-training quantization ([quantization/ptq/static/](quantization/ptq/static/)), and quantization-aware training ([quantization/qat/](quantization/qat/)), plus four pruning methods in FP32: structured filter pruning ([pruning/structured/filter/](pruning/structured/filter/)), unstructured weight pruning ([pruning/unstructured/](pruning/unstructured/)), whole-block pruning ([pruning/structured/whole_block/](pruning/structured/whole_block/)) and residual-branch pruning ([pruning/structured/residual_branch/](pruning/structured/residual_branch/)), and one low-rank method in FP32: spatial SVD ([low_rank/spatial_svd/](low_rank/spatial_svd/), section 13). Section 12 compares all of them, and section 14 combines the best low-rank model with INT8 quantization; a paper-style comparison of every method is in [evaluation/tables/comparison_table.pdf](evaluation/tables/comparison_table.pdf).
 
-Status: quantization, pruning and low-rank factorization (spatial SVD) are done, each on its own, and the first combination, spatial SVD 2× + INT8 static PTQ, gives the fastest and smallest model so far (section 14: 10× faster, 8× smaller). The chosen setting of every method is confirmed on 3 seeds (see [Seed coverage](#seed-coverage) in section 12). Every number below is on the **validation** split; the test split has not been used yet.
+Status: quantization, pruning and low-rank factorization (spatial SVD) are done, each on its own, and the first combination, spatial SVD 2× + INT8 static PTQ, gives the fastest and smallest model so far (section 14: 10× faster, 8× smaller). The chosen setting of every method is confirmed on 3 seeds (see [Seed coverage](#seed-coverage) in section 12). Sections 4–14 are on the **validation** split, which was used for every choice. All models were then evaluated once on the held-out **test** split (section 15): the final model, **spatial SVD 2× + INT8 static PTQ**, keeps the FP32 macro F1 and balanced accuracy on test.
 
 ### Repository layout
 
@@ -82,7 +82,7 @@ Both runs trained on an NVIDIA A40 in about 18 minutes each.
 
 The cosine schedule beats the constant learning rate on every overall metric, with the same augmentation and the same number of epochs. Per class, it improves F1 on six of the seven classes; the exception is vasc (0.76 against 0.78), which has only 22 validation images.
 
-These scores are on the validation set, which was also used to pick the best epoch, so they are slightly optimistic. The test set (1,502 images) is still unused and is reserved for the final evaluation.
+These scores are on the validation set, which was also used to pick the best epoch, so they are slightly optimistic. The test set (1,502 images) was used only once, for the final evaluation of every model (section 15); the baseline scores 72.42 macro F1 there.
 
 Each run's folder in [resnet18_finetunning/results/](resnet18_finetunning/results/) contains:
 - per-class classification reports
@@ -418,7 +418,7 @@ Best setting of each method without a significant loss of macro F1 against FP32 
 - **The best pruning method is whole-block pruning (2 blocks):** 1.25× faster at no loss. Unstructured pruning keeps or even raises accuracy but gives no speed or energy gain (dense kernels); filter pruning gains little before it loses accuracy.
 - **Spatial SVD 2× is the best FP32 method:** 1.39× faster, a 2.1× smaller file and 25% less energy at no loss (70.98 on 3 seeds), ahead of whole-block pruning.
 - **They combine well.** Spatial SVD 2× followed by INT8 static PTQ (section 14) is 10.1× faster than FP32 (5.05 ms vs 6.8 ms for INT8 alone), 8× smaller (5.6 MB) and uses an estimated 90% less energy, with no significant loss of macro F1 (70.28 on 3 seeds). Plain accuracy drops by 2 points for 2 of the 3 seeds (significant). QAT on the SVD model recovers plain accuracy but significantly lowers balanced accuracy for 2 seeds, so static PTQ is kept.
-- **Limits.** All numbers are on the validation split, which was also used to pick epochs (slightly optimistic). The fine-tuning length (10 epochs) was fixed for every method, not tuned, and many heavy-pruning runs were still improving at epoch 10, so their losses may be overestimated. Energy is estimated from run time (no power counter).
+- **Limits.** All numbers in this section are on the validation split, which was also used to pick epochs (slightly optimistic); the held-out test results are in section 15. The fine-tuning length (10 epochs) was fixed for every method, not tuned, and many heavy-pruning runs were still improving at epoch 10, so their losses may be overestimated. Energy is estimated from run time (no power counter).
 
 ### Seed coverage
 
@@ -508,16 +508,56 @@ All models below were evaluated **in one session** (protocol of section 5): [res
 - **QAT does not help here, unlike on FP32.** It brings plain accuracy back (81.9; no seed significantly below FP32), but at the cost of the rare classes: balanced accuracy is **significantly lower for 2 of 3 seeds** (67.8 and 66.7; p = 0.036 and 0.010; AUC too for seed 2), and its macro F1 varies much more between seeds (68.3–71.4). The SVD model has already been fine-tuned for 10 epochs; 10 more epochs of QAT mostly re-weight the classes, which the macro metrics of this project penalize.
 - **Chosen combined model: SVD 2× + INT8 static PTQ:** 10× faster, 8× smaller, 90% less energy, no significant change in any class-balanced metric, and no training beyond the SVD fine-tuning.
 
+## 15. Final evaluation on the held-out test set (1,502 images)
+
+Every result above is on the validation split, which was also used for every choice (epochs, settings, final model), so it is slightly optimistic. The test split had never been loaded before this evaluation. Before loading it, the list of models and every choice were frozen in [evaluation/test_protocol.md](evaluation/test_protocol.md). Then **all 11 evaluation sessions (96 model runs, every model of every method) were repeated once on the test split**, with the same model lists. Nothing was retrained or re-selected afterwards.
+
+- **How:** `evaluate.py --split test --device cuda --efficiency-from <validation session>`. Performance metrics were computed on the GPU for FP32 models and on the CPU for INT8 models, which have no GPU kernels. On validation, this gives the CPU scores to within 3e-16. Speed, size and energy are the CPU measurements of the validation sessions, because they do not depend on the images. Results are in a sibling `*_test` folder of every session; the validation folders are unchanged. Every model evaluated in several sessions (FP32 in all 11) gets identical scores.
+- **Speed and energy re-measured on test images for the finalists.** FP32, INT8 static PTQ, INT8 QAT, SVD 2× and SVD 2× + PTQ (3 seeds) were evaluated again with the full CPU protocol on the test images, scores included ([evaluation_finalists_test/](low_rank/spatial_svd/results/evaluation_finalists_test/)). The CPU test scores equal the GPU ones (largest difference 2e-6). Speed and energy agree with the validation measurements: SVD 2× + PTQ is 10.1× faster at 1 thread (5.04 ms vs 51.1 ms for FP32), 7.2–7.9× at 4 threads, and uses an estimated 90.5% less energy; INT8 PTQ / QAT 7.4–7.5×, SVD 2× 1.37×.
+- **Tables:**
+  - [validation_vs_test.md](evaluation/tables/validation_vs_test.md): the chosen setting of each method on both splits;
+  - [comparison_table_test.pdf](evaluation/tables/comparison_table_test.pdf): every model, test split;
+  - [low_rank/spatial_svd/comparaison/](low_rank/spatial_svd/comparaison/): the final model, all metric types (`*_test`).
+- **Plots:** seeds of the same setting averaged into one entry, labelled with its seeds, for the validation and the test sessions ([evaluation/replot_seed_means.py](evaluation/replot_seed_means.py)). Sessions holding seeds 1 and 2 only show the mean of those two; the 3-seed means are in the tables.
+
+| Method (chosen on validation) | Seeds | Macro F1, validation | Macro F1, test | Balanced acc., test | Accuracy, test | Speed-up, 1 thread | Size (MB) | Energy |
+|---|---|---|---|---|---|---|---|---|
+| FP32 baseline | 1 | 71.04 | 72.42 | 73.38 | 81.76 | 1.00× | 44.8 | – |
+| FP32 control (+10 epochs, no compression) | 3 | 72.27 | 69.98 (−2.4) | 72.67 | 80.83 | 1.00× | 44.8 | −2% |
+| Weight-only INT8, per-channel | 1 | 71.03 | 72.60 (+0.2) | 72.25 | 81.96 | 1.00× | 11.3 | −2% |
+| Static PTQ INT8 | 1 | 70.72 | 72.62 (+0.2) | 73.41 | 81.96 | 7.47× | 11.3 | −87% |
+| QAT INT8 | 3 | 71.36 | 71.88 (−0.5) | 72.26 | 81.71 | 7.52× | 11.3 | −87% |
+| Unstructured pruning 70% | 3 | 74.02 | 72.59 (+0.2) | 74.54 | 82.11 | 1.00× | 44.8 | −2% |
+| Filter pruning 10% | 3 | 70.39 | 68.25 (−4.2; 2/3 sig.) | 70.44 | 79.89 | 1.07× | 36.3 | −6% |
+| Whole-block pruning, 2 blocks | 3 | 71.23 | 68.43 (−4.0; 2/3 sig.) | 72.03 | 78.94 (3/3 sig.) | 1.27× | 43.3 | −22% |
+| Residual-branch pruning, 2 branches | 3 | 71.02 | 67.87 (−4.6; 1/3 sig.) | 71.23 | 78.74 (3/3 sig.) | 1.25× | 43.3 | −22% |
+| **Spatial SVD 2×** | 3 | 70.98 | **72.23 (−0.2)** | 73.10 | 81.54 | 1.39× | 21.5 | −25% |
+| **SVD 2× + static PTQ (final model)** | 3 | 70.28 | **71.39 (−1.0)** | **73.90** | 80.18 (2/3 sig.) | **10.1×** | **5.6** | **−90%** |
+| SVD 2× + QAT | 3 | 69.83 | 71.70 (−0.7) | 71.24 | 81.14 | 10.1× | 5.6 | −90% |
+
+In brackets: change vs FP32 in points, and the number of seeds whose change is significant (paired bootstrap, p < 0.05). Without a count, no seed is significant.
+
+- **The conclusions on quantization and low rank hold on test.**
+  - Static PTQ, spatial SVD 2× and SVD 2× + PTQ show no significant macro-F1 or balanced-accuracy change for any seed. QAT has no significant macro-F1 change, but its balanced accuracy is significantly lower for 1 of 3 seeds.
+  - The final model, SVD 2× + static PTQ, keeps macro F1 and balanced accuracy (73.90, slightly above FP32) while being 10× faster, 8× smaller and using an estimated 90% less energy.
+  - As on validation, it loses about 1.6 points of plain accuracy (significant for 2 of 3 seeds). On test it also loses 0.7 points of macro AUC (significant for all 3 seeds; SVD + QAT too).
+- **The pruning results do not hold on test.**
+  - Filter (10%), whole-block (2 blocks) and residual-branch (2 branches) pruning, all at no loss on validation, lose 4.0–4.6 points of macro F1 on test (significant for 1–2 of 3 seeds) and 1.9–3.0 points of accuracy.
+  - The FP32 control, the same 10-epoch fine-tuning without pruning, also drops from +1.2 to −2.4 points.
+  - So a large part of the gap comes from the fine-tuning itself: each model keeps the epoch with the best validation macro F1, which overfits the validation split. Pruned − control stays the cleaner measure of pruning alone.
+  - Spatial SVD 2× was fine-tuned and selected the same way and still holds on test, so the selection does not explain everything. Removing whole blocks or filters seems to leave the model more fragile than factorizing its convolutions. With 3 seeds, this is an observation, not a proven cause.
+- **Unstructured pruning (70%)** stays at the FP32 level on test (72.59), but still gives no speed gain.
+- **Recommendation unchanged:** spatial SVD 2× + INT8 static PTQ is the final model. The test split confirms that it keeps the class-balanced metrics of FP32, at a cost of 1–2 points of plain accuracy and 0.7 points of AUC.
+
 ## Next steps
 
-- **Final test-set evaluation** of the chosen models, once (FP32, INT8 QAT, whole-block pruning 2 blocks, spatial SVD 2×, SVD 2× + INT8 static PTQ): every number so far is on the validation split, also used to pick epochs.
+- Done: final evaluation on the held-out test set (section 15).
+- Fine-tuning protocol for pruning: the test drop of the control shows that selecting the epoch on validation overfits it. A fixed number of epochs (or a separate selection split) would give more reliable pruning results.
 - Tucker-2 at 3× only if needed: an accuracy probe (factorize, recalibrate BatchNorm, no fine-tuning) before any training (section 13).
 - Seeds 1 and 2 for filter pruning 20%, the only borderline setting with a single seed (2 training runs + 1 CPU evaluation, under 1 hour).
 - Longer fine-tuning (e.g. 30 epochs) for the borderline pruning settings (3 blocks, 20% filters), to check whether their loss is due to too short a fine-tuning.
 - Combine pruning and quantization: 2 blocks removed (or 3, if longer fine-tuning recovers it) + INT8 static PTQ / QAT, to compare with SVD 2× + INT8.
 - Paired bootstrap of each pruned model against its control (inference only), to give pruned − control a confidence interval.
-- Confirm QAT's melanoma-recall gain on the test set (higher in all three seeds on validation, but its size depends on the seed: +4.0 to +8.7 points).
-- Once every model is final, evaluate all of them once on the held-out test set (`python evaluation/evaluate.py --split test`).
 
 ## Reproduce
 
@@ -546,5 +586,19 @@ CUDA_VISIBLE_DEVICES="" python evaluation/evaluate.py --models fp32 ptq_static q
     --results-dir low_rank/spatial_svd/results/evaluation_int8   # about 70 min
 CUDA_VISIBLE_DEVICES="" python low_rank/tucker2/speed_check.py   # about 15 min
 ```
+
+**Final test-set evaluation (section 15).** Each validation session is repeated with `--split test` into a sibling `*_test` folder (model lists: [evaluation/test_protocol.md](evaluation/test_protocol.md)). For example:
+
+```bash
+python evaluation/evaluate.py --split test --device cuda --efficiency-from low_rank/spatial_svd/results/evaluation_int8 \
+    --results-dir low_rank/spatial_svd/results/evaluation_int8_test --models fp32 ptq_static qat svd200_seed42 \
+    svd200_seed42_ptq svd200_seed1_ptq svd200_seed2_ptq svd200_seed42_qat svd200_seed1_qat svd200_seed2_qat
+python evaluation/replot_seed_means.py                      # comparison plots of every session, seeds averaged
+python evaluation/tables/validation_vs_test.py               # validation vs test summary
+cd evaluation/tables && python make_comparison_table.py --split test && pdflatex -jobname=comparison_table_test preview_test.tex
+python low_rank/spatial_svd/comparaison/plot_comparison.py --split test
+```
+
+Without `--efficiency-from`, the session is timed again on the CPU (about 7 min per model).
 
 The per-layer candidate fits are cached in `low_rank/spatial_svd/results/layer_candidates.json` (use `--recompute-candidates` to redo them). `--device cuda` works when a GPU is free. On CPU while the GPU is full, run every command with `CUDA_VISIBLE_DEVICES=""`: the shared data loader pins memory whenever a GPU is visible, which fails on a full GPU.

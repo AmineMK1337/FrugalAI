@@ -44,7 +44,13 @@ fuse_model() fuses the stem and the untouched blocks:
       --results-dir low_rank/spatial_svd/results/evaluation
 
 Usage: python evaluation/evaluate.py [--split validation|test] [--repeats 3] [--country TUN] [--models ...]
-       [--results-dir DIR]
+       [--results-dir DIR] [--device cpu|cuda] [--efficiency-from DIR]
+
+--device cuda: the performance metrics of the FP32 models (fused + TorchScript) are computed on the GPU, TF32 off;
+INT8 models have no GPU kernels and always run on the CPU. Timing is always on the CPU.
+--efficiency-from DIR: accuracy-only run. No timing: the efficiency and environment results of each model are copied
+from the earlier session DIR (same models, CPU protocol), since speed, size and energy do not depend on which images
+are classified. Used for the test split, re-using the validation sessions' CPU measurements.
 Writes evaluation/results/<model>/<metric_type>/, evaluation/results/comparison/<metric_type>/ and
 evaluation/results/run_info.json, then draws the plots (evaluation/plot_results.py).
 """
@@ -63,7 +69,8 @@ import threading
 import time
 from pathlib import Path
 
-os.environ["CUDA_VISIBLE_DEVICES"] = ""  # same hardware for every model: CPU
+if "cuda" not in [v for k, v in zip(sys.argv, sys.argv[1:]) if k == "--device"]:
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""  # same hardware for every model: CPU (timing workers always)
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -250,9 +257,22 @@ def export_torchscript(workdir):
     return paths
 
 
-def load_torchscript(path):
+DEVICE = "cpu"  # --device: where the FP32 models compute the performance metrics (INT8 always on the CPU)
+
+
+def is_int8(name):
+    """Saved INT8 TorchScript files (static PTQ, QAT, SVD + PTQ/QAT): CPU-only kernels."""
+    spec = MODELS[name]
+    return spec["state"] is None and "module" not in spec
+
+
+def device_of(name):
+    return "cpu" if is_int8(name) else DEVICE
+
+
+def load_torchscript(path, device="cpu"):
     torch.backends.quantized.engine = ENGINE
-    return torch.jit.load(str(path), map_location="cpu").eval()
+    return torch.jit.load(str(path), map_location=device).eval()
 
 
 def sha256(path):
@@ -260,8 +280,9 @@ def sha256(path):
 
 
 @torch.inference_mode()
-def logits(model, images):
-    return torch.cat([model(b) for b in images.split(BATCH_SIZE)])
+def logits(model, images, device="cpu"):
+    model = model.to(device)
+    return torch.cat([model(b.to(device)).float().cpu() for b in images.split(BATCH_SIZE)])
 
 
 def check_fused(paths, images):
@@ -270,7 +291,9 @@ def check_fused(paths, images):
     for name, spec in MODELS.items():
         if spec["unfused"] is None:
             continue
-        before, after = logits(spec["unfused"](), images), logits(load_torchscript(paths[name]), images)
+        d = device_of(name)
+        before = logits(spec["unfused"]().eval(), images, d)
+        after = logits(load_torchscript(paths[name], d), images, d)
         rows.append({"model": name, "n_images": len(images),
                      "identical_predictions_pct": float((before.argmax(1) == after.argmax(1)).float().mean() * 100),
                      "max_abs_logit_difference": float((before - after).abs().max()),
@@ -529,6 +552,11 @@ def main(args):
     RESULTS = (LAUNCH_DIR / args.results_dir).resolve() if args.results_dir else RESULTS
     RESULTS.mkdir(parents=True, exist_ok=True)
     split = args.split
+    global DEVICE
+    DEVICE = args.device
+    if DEVICE == "cuda":
+        torch.backends.cuda.matmul.allow_tf32 = False  # full FP32, as on the CPU
+        torch.backends.cudnn.allow_tf32 = False
     config = load_config(CONFIG)
     tracked = {**{name: spec["file"] for name, spec in MODELS.items()},
                "split_csv": PROJECT / config.splits_csv, "config": PROJECT / CONFIG}
@@ -555,7 +583,8 @@ def main(args):
         save_csv(fused_check, RESULTS / "comparison" / "performance", "fused_vs_unfused_check", split)
 
         # Performance, from the same TorchScript files that are timed below
-        probs = {name: logits(load_torchscript(paths[name]), images).softmax(1).numpy() for name in MODELS}
+        probs = {name: logits(load_torchscript(paths[name], device_of(name)), images, device_of(name)).softmax(1)
+                 .numpy() for name in MODELS}
         for name in MODELS:
             check_scores(y, probs[name], len(classes))
         boot = bootstrap(probs, y, len(classes))
@@ -580,15 +609,17 @@ def main(args):
             save_csv(pd.DataFrame({"class": classes, **per_class}), folder, "per_class", split)
         if split == "validation":
             check_against_earlier_results(overall)
+        if args.efficiency_from:
+            copy_efficiency((LAUNCH_DIR / args.efficiency_from).resolve(), split)
 
         # FLOPs and parameters first: a failure here must not come after the long timing loop
-        complexity = {name: flops_and_params(name) for name in MODELS}
+        complexity = {} if args.efficiency_from else {name: flops_and_params(name) for name in MODELS}
 
         # Efficiency and environment: every model and thread count, back to back, in this session
         rows, samples = [], []
         torch.save(images, Path(workdir) / "images.pt")
         torch.save(images[:1].clone(), Path(workdir) / "sample.pt")
-        for repeat in range(args.repeats):
+        for repeat in range(0 if args.efficiency_from else args.repeats):
             for threads in THREADS:
                 for name in MODELS:
                     result = Path(workdir) / "result.json"
@@ -603,6 +634,8 @@ def main(args):
                           f"{run['latency_median_ms']:.2f} ms, {run['throughput_img_s']:.1f} img/s"
                           + (f", {run['energy_wh_per_1000']:.3f} Wh/1000 (estimate)" if "energy_wh_per_1000" in run
                              else ""), flush=True)
+    if args.efficiency_from:
+        return finish(args, split, y, classes, fused_check, tracked, hashes)
     runs = pd.DataFrame(rows)
     samples = pd.DataFrame(samples)
     medians = runs.drop(columns=["repeat", "format"]).groupby(["model", "threads"]).median()
@@ -634,12 +667,35 @@ def main(args):
                  RESULTS / name / "environment", "runs", split)
         save_csv(pd.DataFrame([environment]), RESULTS / name / "environment", "metrics", split)
 
+    finish(args, split, y, classes, fused_check, tracked, hashes)
+
+
+def copy_efficiency(source, split):
+    """--efficiency-from: each model's efficiency/ and environment/ CSVs of the earlier session, renamed to this split
+    (their content is unchanged: CPU timing, independent of the images)."""
+    for name in MODELS:
+        for kind in ("efficiency", "environment"):
+            found = sorted((source / name / kind).glob("*.csv"))
+            if not any(f.name.startswith("metrics_") for f in found):
+                sys.exit(f"CHECK FAILED: no {kind} results for {name} in {source}")
+            (RESULTS / name / kind).mkdir(parents=True, exist_ok=True)
+            for f in found:
+                stem = f.stem.rsplit("_", 1)[0]  # metrics_validation -> metrics
+                shutil.copyfile(f, RESULTS / name / kind / f"{stem}_{split}.csv")
+
+
+def finish(args, split, y, classes, fused_check, tracked, hashes):
     write_comparison(split)
     after = {name: sha256(path) for name, path in tracked.items()}
     if after != hashes:
         sys.exit(f"CHECK FAILED: files changed during the run: {[k for k in hashes if hashes[k] != after[k]]}")
     (RESULTS / "run_info.json").write_text(json.dumps({
-        "split": split, "n_images": len(y), "classes": classes, "device": "cpu",
+        "split": split, "n_images": len(y), "classes": classes,
+        "device": "cpu" if DEVICE == "cpu" else f"performance metrics: {DEVICE} for FP32 models "
+                  f"({torch.cuda.get_device_name(0)}, TF32 off), cpu for INT8 models; timing: cpu",
+        "efficiency_and_environment": (f"copied from {args.efficiency_from} (CPU session; speed, size and energy do "
+                                       f"not depend on the images)") if args.efficiency_from
+                                      else "measured in this session (CPU)",
         "format": FORMAT,
         "format_details": {
             "fp32": "weights in torchvision.models.quantization.resnet18 (quantize=False), fuse_model(), "
@@ -715,5 +771,8 @@ if __name__ == "__main__":
     parser.add_argument("--out")
     parser.add_argument("--models", nargs="+", default=DEFAULT_MODELS, help="models to evaluate, in this order")
     parser.add_argument("--results-dir", help="output folder (default evaluation/results)")
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu",
+                        help="where the FP32 models compute the performance metrics (INT8: always cpu)")
+    parser.add_argument("--efficiency-from", help="accuracy-only: copy efficiency/environment from this session")
     arguments = parser.parse_args()
     worker(arguments) if arguments.worker else main(arguments)

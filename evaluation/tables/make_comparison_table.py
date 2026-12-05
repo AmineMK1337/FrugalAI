@@ -12,14 +12,23 @@ Reads only result files already in the repo and writes, next to this script:
 Models run with several seeds (control, filter 10 %, unstructured 70 %: seeds 42/1/2; static PTQ: three
 calibration sets) are shown as the mean over the three runs in tables 3 and 4.
 
-Usage:  python3 evaluation/tables/make_comparison_table.py
-        cd evaluation/tables && pdflatex -jobname=comparison_table preview.tex
+Usage:  python3 evaluation/tables/make_comparison_table.py [--split validation|test]
+        cd evaluation/tables && pdflatex -jobname=comparison_table preview.tex             (validation)
+        cd evaluation/tables && pdflatex -jobname=comparison_table_test preview_test.tex   (test)
+--split test reads the *_test sessions (held-out test split, evaluation/test_protocol.md) and writes
+comparison_table_test.tex / preview_test.tex. The before/after fine-tuning table is a development table (validation
+only) and is left out; static PTQ has one calibration set on test (calibration seed 42, the saved model).
 Packages: booktabs, makecell, threeparttable, rotating, tabularx, amssymb, xcolor (table option).
 """
 import csv
 import json
 import statistics
+import sys
 from pathlib import Path
+
+SPLIT = "test" if "--split" in sys.argv and sys.argv[sys.argv.index("--split") + 1] == "test" else "validation"
+TEST = SPLIT == "test"
+N_IMAGES = "1{,}502" if TEST else "1{,}532"
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -34,7 +43,10 @@ SRC = {
     "RS": ROOT / "pruning/structured/residual_branch/results/evaluation_seeds",  # residual-branch seeds 1, 2
     "L": ROOT / "low_rank/spatial_svd/results/evaluation",  # spatial SVD, all targets, seed 42
     "LS": ROOT / "low_rank/spatial_svd/results/evaluation_seeds",  # spatial SVD 2x, seeds 1, 2
+    "I": ROOT / "low_rank/spatial_svd/results/evaluation_int8",  # spatial SVD 2x + INT8 PTQ / QAT, seeds 42, 1, 2
 }
+if TEST:
+    SRC = {k: v.with_name(v.name + "_test") for k, v in SRC.items()}
 SVD_TARGETS = [(125, "1.25"), (150, "1.5"), (200, "2"), (300, "3")]
 PTQ_SEEDS = ROOT / "quantization/ptq/static/results/validation_results.csv"
 STAGE1 = {"F": ROOT / "pruning/structured/filter/results/comparaison/stage1_cpu_validation.csv",
@@ -67,7 +79,7 @@ def read_csv(path):
 
 
 def load(session, kind):
-    return {r["model"]: r for r in read_csv(SRC[session] / "comparison" / kind / "table_validation.csv")}
+    return {r["model"]: r for r in read_csv(SRC[session] / "comparison" / kind / f"table_{SPLIT}.csv")}
 
 
 DATA = {s: {k: load(s, k) for k in ("performance", "efficiency", "environment")} for s in SRC}
@@ -180,8 +192,11 @@ def table_setup():
         ("Dataset", span("HAM10000 dermoscopy images, 7 classes, 10{,}015 images; very imbalanced "
                          "(\\textit{nv} = 67\\%, \\textit{df} and \\textit{vasc} $\\approx$1\\% each).")),
         ("Split", span("By lesion (no lesion in two partitions), class-stratified, seed 42: "
-                       "6{,}981 train / 1{,}532 validation / 1{,}502 test. All results are on the validation "
-                       "split; the test split has not been used.")),
+                       "6{,}981 train / 1{,}532 validation / 1{,}502 test. "
+                       + ("All results are on the held-out test split, evaluated once after every choice was made "
+                          "on the validation split." if TEST else
+                          "All results here are on the validation split, used for every choice; the held-out test results are in "
+                          "comparison\\_table\\_test.pdf."))),
         ("Input", span("224$\\times$224 RGB, ImageNet mean/std normalisation (evaluation: resize only).")),
         ("\\textit{Training}", None),
         ("Starting point", "ImageNet weights (\\texttt{IMAGENET1K\\_V1}), new 7-class \\texttt{fc}",
@@ -261,6 +276,9 @@ def table_variants():
          "Factors fitted on the layer's real inputs/outputs (whitened SVD + least-squares refit, 2{,}000 training "
          "images); per-layer ranks chosen greedily for 1.25/1.5/2/3$\\times$ fewer MACs in the block convs; "
          "BatchNorm re-estimated before fine-tuning.", "10 ep."),
+        ("Spatial SVD 2$\\times$ + INT8", "The fine-tuned spatial-SVD 2$\\times$ model, then quantized to W8A8.",
+         "Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT "
+         "above, starting from the PTQ ranges.", "PTQ: no; QAT: 10 ep."),
     ]
     out = ["% ---------------------------------------------------------------- Table: variants",
            "\\begin{table}[htbp]", "\\centering",
@@ -309,7 +327,7 @@ GROUPS = [
     ("Quantization (INT8)", [
         ("Weight-only PTQ, per-tensor$^{a}$", Model("Q", "weight_only_per_tensor"), "method"),
         ("Weight-only PTQ, per-channel$^{a}$", Model("Q", "weight_only_per_channel"), "method"),
-        ("Static PTQ (W8A8)", Model("Q", "ptq_static", ptq=True), "method"),
+        ("Static PTQ (W8A8)", Model("Q", "ptq_static", ptq=not TEST), "method"),
         ("QAT (W8A8)", Model("QS", names=QAT_RUNS), "method")]),
     ("Unstructured pruning (weights zeroed)$^{b}$, after fine-tuning", [
         (f"{s}\\% of weights zeroed", Model("U", f"sparse{s}", multi=True) if s == 70 else Model("U", f"sparse{s}_seed42"),
@@ -325,6 +343,9 @@ GROUPS = [
         for k in range(5, 9)]),
     ("Low-rank factorization (spatial SVD of the block convs), after fine-tuning", [
         (f"{label}$\\times$ fewer MACs", svd_model(t), "method") for t, label in SVD_TARGETS]),
+    ("Combined: spatial SVD 2$\\times$ + INT8 (W8A8)", [
+        ("+ static PTQ", Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
+        ("+ QAT", Model("I", names=[f"svd200_seed{s}_qat" for s in SEEDS]), "method")]),
 ]
 
 
@@ -351,12 +372,13 @@ def table_main():
     w("\\begin{sidewaystable}")
     w("\\centering")
     w("\\caption{Baseline vs.\\ quantization vs.\\ pruning vs.\\ low-rank factorization (pruned and factorized models after fine-tuning). ResNet-18 on "
-      "HAM10000, validation split ($n=1{,}532$); every model is evaluated the same way: CPU (Intel Xeon Gold 6348), "
+      f"HAM10000, {'held-out test' if TEST else 'validation'} split ($n={N_IMAGES}$); every model is evaluated the same way: CPU (Intel Xeon Gold 6348), "
       "BatchNorm fused, TorchScript. Each model is described in Table~\\ref{tab:variants}; the \\emph{control} is "
       "the baseline fine-tuned for 10 more epochs without compression. "
       "$\\uparrow$/$\\downarrow$: higher/lower is better. \\textbf{Bold}: best compressed model in the column. "
       f"$^{{\\ast}}$: significant change vs.\\ the baseline, up or down (paired bootstrap, $p<0.05$). "
-      f"{AVG}: mean of 3 runs (seeds 42, 1, 2; static PTQ: 3 calibration sets); other rows: seed 42.}}")
+      f"{AVG}: mean of 3 runs (seeds 42, 1, 2{'' if TEST else '; static PTQ: 3 calibration sets'}); "
+      "other rows: seed 42.}")
     w("\\label{tab:compression-comparison}")
     w("\\scriptsize")
     w("\\setlength{\\tabcolsep}{2.2pt}")
@@ -396,8 +418,9 @@ def table_main():
     w("\\item \\textit{How to read.} Bal.\\ Acc.\\ = macro recall; Mel.\\ Rec.\\ = melanoma recall. 95\\% CIs are "
       "about $\\pm$4 points on macro F1, so 1--2 point differences without $^{\\ast}$ are not meaningful. "
       f"For averaged rows ({AVG}), $^{{\\ast}}$ means significant in all 3 runs in the same direction; per-run "
-      "spread is in Table~\\ref{tab:seed-robustness}. Static PTQ efficiency is measured on the seed-42 model "
-      "(the 3 calibrations give the same architecture).")
+      "spread is in Table~\\ref{tab:seed-robustness}. "
+      + ("Static PTQ: the saved model (calibration seed 42) only." if TEST else
+         "Static PTQ efficiency is measured on the seed-42 model (the 3 calibrations give the same architecture)."))
     w("\\item \\textit{Speed.} Lat.: batch 1, median of 200 runs (30 warm-up), median of 3 interleaved repeats, at "
       "1 thread (1T) and 4 threads (4T). Thr.: batch 32. Peak RAM: memory increase while loading and warming up. "
       "GFLOPs are counted on the FP32 graph for every model (INT8 runs the same operations in INT8). "
@@ -413,8 +436,14 @@ def table_main():
       + "/".join(f"{nz[s]:.2f}" for s in (30, 50, 70, 90)) + "\\,M; gzip-compressed file: "
       + "/".join(f"{gz[s]:.1f}" for s in (30, 50, 70, 90)) + f"\\,MB (FP32: {gz_fp32:.1f}\\,MB).")
     w("\\item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. Mean of 3 seeds (42, 1, 2).")
-    w("\\item[] Pruned models and the control keep the fine-tuning epoch with the best validation macro F1, so their "
-      "scores are slightly optimistic. The test split has not been used.")
+    if TEST:
+        w("\\item[] Every choice (selected epochs, settings, final model) was made on the validation split before the "
+          "test split was loaded (evaluation/test\\_protocol.md); these are the unbiased scores. Performance computed "
+          "on the GPU for FP32 models, on the CPU for INT8 models (identical to the CPU results on validation); speed, "
+          "size and energy are the CPU measurements of the validation sessions, which do not depend on the images.")
+    else:
+        w("\\item[] Pruned models and the control keep the fine-tuning epoch with the best validation macro F1, so "
+          "their scores are slightly optimistic. Held-out test results: comparison\\_table\\_test.pdf.")
     w("\\end{tablenotes}")
     w("\\end{threeparttable}")
     w("\\end{sidewaystable}")
@@ -544,7 +573,7 @@ def table_seeds():
     entries = [
         ("FP32 baseline (single model)", [get("Q", "fp32")], None),
         ("FP32 control (baseline + 10 ep.)", control, None),
-        ("Static PTQ (W8A8), 3 calibration sets", ptq_seed_rows(), None),
+        *([] if TEST else [("Static PTQ (W8A8), 3 calibration sets", ptq_seed_rows(), None)]),
         ("QAT (W8A8)", [get("QS", n) for n in QAT_RUNS], None),
         ("Unstructured pruning, 70\\% zeroed", [get("U", f"sparse70_seed{s}") for s in SEEDS], control),
         ("Filter pruning, 10\\% of filters", [get("F", f"pruned10_seed{s}") for s in SEEDS], control),
@@ -553,14 +582,16 @@ def table_seeds():
         *[(f"Residual-branch pruning, {k} branches", [get(*r) for r in branch_runs(k)], control)
           for k in range(5, 9)],
         ("Spatial SVD, 2$\\times$ fewer MACs", svd_model(200).runs, control),
+        ("Spatial SVD 2$\\times$ + static PTQ", [get("I", f"svd200_seed{s}_ptq") for s in SEEDS], control),
+        ("Spatial SVD 2$\\times$ + QAT", [get("I", f"svd200_seed{s}_qat") for s in SEEDS], control),
     ]
     out = []
     w = out.append
     w("% ---------------------------------------------------------------- Table: seed robustness")
     w("\\begin{table}[htbp]")
     w("\\centering")
-    w("\\caption{How much the results move with the random seed (seeds 42, 1, 2): mean\\,$\\pm$\\,standard "
-      "deviation, in \\%. For static PTQ the seed picks the 1{,}000 calibration images; otherwise it sets "
+    w(f"\\caption{{How much the results move with the random seed (seeds 42, 1, 2), {SPLIT} split: "
+      "mean\\,$\\pm$\\,standard deviation, in \\%. For static PTQ the seed picks the 1{,}000 calibration images; otherwise it sets "
       "fine-tuning. Last column: each pruned model minus the control trained with the same seed, i.e.\\ the effect "
       "of pruning alone.}")
     w("\\label{tab:seed-robustness}")
@@ -605,10 +636,12 @@ def main():
     lines = (["% Generated by evaluation/tables/make_comparison_table.py -- do not edit by hand.",
               "% Needs in the preamble: booktabs, makecell, threeparttable, rotating, tabularx, amssymb,",
               "% \\usepackage[table]{xcolor} and \\newcolumntype{L}{>{\\raggedright\\arraybackslash}X}", ""]
-             + table_setup() + table_variants() + table_main() + table_before_after() + table_seeds())
-    (HERE / "comparison_table.tex").write_text("\n".join(lines) + "\n")
-    (HERE / "preview.tex").write_text(PREVIEW)
-    print("wrote", HERE / "comparison_table.tex")
+             + table_setup() + table_variants() + table_main() + ([] if TEST else table_before_after())
+             + table_seeds())
+    name = "comparison_table_test" if TEST else "comparison_table"
+    (HERE / f"{name}.tex").write_text("\n".join(lines) + "\n")
+    (HERE / ("preview_test.tex" if TEST else "preview.tex")).write_text(PREVIEW.replace("comparison_table", name))
+    print("wrote", HERE / f"{name}.tex")
 
 
 if __name__ == "__main__":

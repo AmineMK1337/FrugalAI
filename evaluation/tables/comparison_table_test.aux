@@ -1,0 +1,11 @@
+\relax 
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Training and fine-tuning set-up. \emph  {Fine-tuning} is the recipe applied after pruning; the \emph  {control} uses exactly the same recipe without pruning (Table\nobreakspace  {}\ref {tab:variants}). Static PTQ and weight-only PTQ need no training.}}{1}{}\protected@file@percent }
+\newlabel{tab:setup}{{1}{1}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces What each model in the result tables is. \emph  {Retrained}: epochs of training after compression (recipe in Table\nobreakspace  {}\ref {tab:setup}).}}{2}{}\protected@file@percent }
+\newlabel{tab:variants}{{2}{2}{}{}{}}
+\newlabel{RF1}{3}
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Baseline vs.\ quantization vs.\ pruning vs.\ low-rank factorization (pruned and factorized models after fine-tuning). ResNet-18 on HAM10000, held-out test split ($n=1{,}502$); every model is evaluated the same way: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript. Each model is described in Table\nobreakspace  {}\ref {tab:variants}; the \emph  {control} is the baseline fine-tuned for 10 more epochs without compression. $\uparrow $/$\downarrow $: higher/lower is better. \textbf  {Bold}: best compressed model in the column. $^{\ast }$: significant change vs.\ the baseline, up or down (paired bootstrap, $p<0.05$). $^{\dagger }$: mean of 3 runs (seeds 42, 1, 2); other rows: seed 42.}}{3}{}\protected@file@percent }
+\newlabel{tab:compression-comparison}{{3}{3}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces How much the results move with the random seed (seeds 42, 1, 2), test split: mean\,$\pm $\,standard deviation, in \%. For static PTQ the seed picks the 1{,}000 calibration images; otherwise it sets fine-tuning. Last column: each pruned model minus the control trained with the same seed, i.e.\ the effect of pruning alone.}}{4}{}\protected@file@percent }
+\newlabel{tab:seed-robustness}{{4}{4}{}{}{}}
+\gdef \@abspage@last{4}

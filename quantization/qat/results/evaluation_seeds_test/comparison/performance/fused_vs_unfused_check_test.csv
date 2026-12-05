@@ -1,0 +1,2 @@
+model,n_images,identical_predictions_pct,max_abs_logit_difference,max_abs_probability_difference
+fp32,1502,100.0,1.621246337890625e-05,3.6656856536865234e-06

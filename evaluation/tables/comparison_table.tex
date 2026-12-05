@@ -16,7 +16,7 @@
 \midrule
 \multicolumn{4}{@{}l}{\textit{Data}} \\[1pt]
 Dataset & \multicolumn{3}{>{\raggedright\arraybackslash}p{\dimexpr\linewidth-2.3cm-2\tabcolsep\relax}@{}}{HAM10000 dermoscopy images, 7 classes, 10{,}015 images; very imbalanced (\textit{nv} = 67\%, \textit{df} and \textit{vasc} $\approx$1\% each).} \\
-Split & \multicolumn{3}{>{\raggedright\arraybackslash}p{\dimexpr\linewidth-2.3cm-2\tabcolsep\relax}@{}}{By lesion (no lesion in two partitions), class-stratified, seed 42: 6{,}981 train / 1{,}532 validation / 1{,}502 test. All results are on the validation split; the test split has not been used.} \\
+Split & \multicolumn{3}{>{\raggedright\arraybackslash}p{\dimexpr\linewidth-2.3cm-2\tabcolsep\relax}@{}}{By lesion (no lesion in two partitions), class-stratified, seed 42: 6{,}981 train / 1{,}532 validation / 1{,}502 test. All results here are on the validation split, used for every choice; the held-out test results are in comparison\_table\_test.pdf.} \\
 Input & \multicolumn{3}{>{\raggedright\arraybackslash}p{\dimexpr\linewidth-2.3cm-2\tabcolsep\relax}@{}}{224$\times$224 RGB, ImageNet mean/std normalisation (evaluation: resize only).} \\
 \midrule
 \multicolumn{4}{@{}l}{\textit{Training}} \\[1pt]
@@ -59,6 +59,7 @@ Filter pruning & Whole convolution filters removed: thinner layers. & L1 norm of
 Block pruning & Whole residual blocks replaced by identity: shallower network. & Removed in a greedy order: \texttt{layer2.1}, \texttt{layer1.0}, \texttt{layer3.1}, \texttt{layer4.1}, \texttt{layer1.1} (1 to 5 blocks); BatchNorm re-estimated on 2{,}000 training images before fine-tuning. & 10 ep. \\
 Residual-branch pruning & The two convolutions of a block removed, its shortcut kept (for the 3 downsampling blocks, the $1{\times}1$ projection + ReLU stays). & Same greedy ranking as block pruning, over all 8 blocks: \texttt{layer2.1}, \texttt{layer1.0}, \texttt{layer3.1}, \texttt{layer4.1}, \texttt{layer4.0}, \texttt{layer2.0}, \texttt{layer1.1}, \texttt{layer3.0}. For 1--4 branches the model is identical to block pruning, so only 5--8 are reported. & 10 ep. \\
 Spatial SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3{\times}1$ conv to $r$ channels followed by a $1{\times}3$ conv. & Factors fitted on the layer's real inputs/outputs (whitened SVD + least-squares refit, 2{,}000 training images); per-layer ranks chosen greedily for 1.25/1.5/2/3$\times$ fewer MACs in the block convs; BatchNorm re-estimated before fine-tuning. & 10 ep. \\
+Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then quantized to W8A8. & Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT above, starting from the PTQ ranges. & PTQ: no; QAT: 10 ep. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -84,8 +85,8 @@ Spatial SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3
 \multicolumn{20}{l}{\textit{Quantization (INT8)}} \\
 \quad Weight-only PTQ, per-tensor$^{a}$ & 81.3 & 71.1 & 70.6 & 96.1 & 70.2 & 96.0$^{\ast}$ & 69.4 & 11.29 & 3.97 & 11.18 & 3.64 & 51.0 & 0.99 & 14.7 & 75 & 79.7 & 3.38 & 0 & 1.90 \\
 \quad Weight-only PTQ, per-channel$^{a}$ & 82.7 & 70.6 & 73.3 & 96.1 & 71.0 & 96.4$^{\ast}$ & 64.7 & 11.31 & 3.96 & 11.18 & 3.64 & 50.8 & 1.00 & 14.9 & 74 & 78.4 & 3.31 & $-$2 & 1.86 \\
-\quad Static PTQ (W8A8)$^{\dagger}$ & 82.1 & 71.4 & 72.2 & 96.2 & 70.7 & 96.4 & 66.3 & 11.32 & 3.96 & 11.18 & 3.64 & \textbf{6.8} & 7.47 & \textbf{2.1} & \textbf{580} & 53.0 & \textbf{0.45} & \textbf{$-$87} & \textbf{0.25} \\
-\quad QAT (W8A8)$^{\dagger}$ & 82.7 & 70.9 & 74.8 & 96.3 & 71.4 & 96.5 & 73.0 & 11.32 & 3.96 & 11.18 & 3.64 & \textbf{6.8} & \textbf{7.52} & \textbf{2.1} & 579 & 52.9 & \textbf{0.45} & \textbf{$-$87} & 0.26 \\
+\quad Static PTQ (W8A8)$^{\dagger}$ & 82.1 & 71.4 & 72.2 & 96.2 & 70.7 & 96.4 & 66.3 & 11.32 & 3.96 & 11.18 & 3.64 & 6.8 & 7.47 & 2.1 & 580 & 53.0 & 0.45 & $-$87 & 0.25 \\
+\quad QAT (W8A8)$^{\dagger}$ & 82.7 & 70.9 & 74.8 & 96.3 & 71.4 & 96.5 & 73.0 & 11.32 & 3.96 & 11.18 & 3.64 & 6.8 & 7.52 & 2.1 & 579 & 52.9 & 0.45 & $-$87 & 0.26 \\
 \addlinespace[2pt]
 \multicolumn{20}{l}{\textit{Unstructured pruning (weights zeroed)$^{b}$, after fine-tuning}} \\
 \quad 30\% of weights zeroed & 82.8 & 72.6 & 73.6 & 96.1 & 72.4 & 96.2 & 69.9 & 44.82 & 1.00 & 11.18 & 3.64 & 50.9 & 1.00 & 14.7 & 78 & 76.5 & 3.32 & $-$2 & 1.87 \\
@@ -117,17 +118,21 @@ Spatial SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3
 \quad 1.5$\times$ fewer MACs & 82.9 & 71.2 & 74.3 & 96.2 & 71.8 & \textbf{96.7} & 72.3$^{\ast}$ & 30.14 & 1.49 & 7.51 & 2.53 & 45.4 & 1.12 & 15.7 & 98 & 67.9 & 2.70 & $-$20 & 1.52 \\
 \quad 2$\times$ fewer MACs$^{\dagger}$ & 82.3 & 70.7 & 73.4 & 96.2 & 71.0 & 96.3 & 72.6 & 21.52 & 2.08 & 5.35 & 1.95 & 36.4 & 1.39 & 13.1 & 97 & 58.6 & 2.50 & $-$25 & 1.41 \\
 \quad 3$\times$ fewer MACs & 74.9$^{\ast}$ & 71.5 & 65.9$^{\ast}$ & 95.4$^{\ast}$ & 67.1 & 95.3$^{\ast}$ & 75.1$^{\ast}$ & 14.06 & 3.19 & 3.49 & 1.40 & 30.5 & 1.67 & 11.1 & 112 & 52.0 & 2.16 & $-$36 & 1.22 \\
+\addlinespace[2pt]
+\multicolumn{20}{l}{\textit{Combined: spatial SVD 2$\times$ + INT8 (W8A8)}} \\
+\quad + static PTQ$^{\dagger}$ & 80.7 & 71.2 & 72.0 & 96.0 & 70.3 & 96.2 & 70.3 & 5.55 & 8.07 & 5.35 & 1.95 & \textbf{5.1} & \textbf{10.07} & \textbf{1.9} & \textbf{723} & 47.3 & \textbf{0.32} & \textbf{$-$90} & \textbf{0.18} \\
+\quad + QAT$^{\dagger}$ & 81.9 & 68.3 & 74.2 & 96.0 & 69.8 & 96.1 & 69.0 & 5.55 & 8.07 & 5.35 & 1.95 & \textbf{5.1} & 10.06 & \textbf{1.9} & 713 & 47.3 & \textbf{0.32} & \textbf{$-$90} & \textbf{0.18} \\
 \bottomrule
 \end{tabular}
 \begin{tablenotes}[flushleft]
 \scriptsize
 \item \textit{How to read.} Bal.\ Acc.\ = macro recall; Mel.\ Rec.\ = melanoma recall. 95\% CIs are about $\pm$4 points on macro F1, so 1--2 point differences without $^{\ast}$ are not meaningful. For averaged rows ($^{\dagger}$), $^{\ast}$ means significant in all 3 runs in the same direction; per-run spread is in Table~\ref{tab:seed-robustness}. Static PTQ efficiency is measured on the seed-42 model (the 3 calibrations give the same architecture).
-\item \textit{Speed.} Lat.: batch 1, median of 200 runs (30 warm-up), median of 3 interleaved repeats, at 1 thread (1T) and 4 threads (4T). Thr.: batch 32. Peak RAM: memory increase while loading and warming up. GFLOPs are counted on the FP32 graph for every model (INT8 runs the same operations in INT8). Models were timed in 10 sessions and FP32 latency varied from 50.7 to 54.0\,ms between them, so speed-up and $\Delta$Energy are computed against the FP32 model timed in the same session: compare those rather than absolute latencies.
+\item \textit{Speed.} Lat.: batch 1, median of 200 runs (30 warm-up), median of 3 interleaved repeats, at 1 thread (1T) and 4 threads (4T). Thr.: batch 32. Peak RAM: memory increase while loading and warming up. GFLOPs are counted on the FP32 graph for every model (INT8 runs the same operations in INT8). Models were timed in 11 sessions and FP32 latency varied from 50.7 to 54.0\,ms between them, so speed-up and $\Delta$Energy are computed against the FP32 model timed in the same session: compare those rather than absolute latencies.
 \item \textit{Environment.} Per 1{,}000 images at 1 thread. Energy is a CodeCarbon estimate (no hardware power counter; about 250\,W per active thread assumed), so it follows run time; differences below about 5\% are noise. CO$_2$e: Tunisian grid, 564\,g\,CO$_2$e/kWh.
 \item[a] Weights are INT8 on disk only; they are converted back to FP32 when loaded, so speed and energy do not change (by design).
 \item[b] Zeros are still stored and computed, hence no gain in size or speed. Non-zero parameters: 7.83/5.59/3.36/1.13\,M; gzip-compressed file: 32.0/24.3/16.2/7.2\,MB (FP32: 41.6\,MB).
 \item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. Mean of 3 seeds (42, 1, 2).
-\item[] Pruned models and the control keep the fine-tuning epoch with the best validation macro F1, so their scores are slightly optimistic. The test split has not been used.
+\item[] Pruned models and the control keep the fine-tuning epoch with the best validation macro F1, so their scores are slightly optimistic. Held-out test results: comparison\_table\_test.pdf.
 \end{tablenotes}
 \end{threeparttable}
 \end{sidewaystable}
@@ -224,7 +229,7 @@ FP32 control & Fine-tuned (10 ep.)$^{\dagger}$ & \textbf{82.4} & \textbf{73.0} &
 % ---------------------------------------------------------------- Table: seed robustness
 \begin{table}[htbp]
 \centering
-\caption{How much the results move with the random seed (seeds 42, 1, 2): mean\,$\pm$\,standard deviation, in \%. For static PTQ the seed picks the 1{,}000 calibration images; otherwise it sets fine-tuning. Last column: each pruned model minus the control trained with the same seed, i.e.\ the effect of pruning alone.}
+\caption{How much the results move with the random seed (seeds 42, 1, 2), validation split: mean\,$\pm$\,standard deviation, in \%. For static PTQ the seed picks the 1{,}000 calibration images; otherwise it sets fine-tuning. Last column: each pruned model minus the control trained with the same seed, i.e.\ the effect of pruning alone.}
 \label{tab:seed-robustness}
 \footnotesize
 \setlength{\tabcolsep}{2.6pt}
@@ -248,6 +253,8 @@ Residual-branch pruning, 6 branches & 59.7\,{\tiny$\pm$\,1.7} & 51.8\,{\tiny$\pm
 Residual-branch pruning, 7 branches & 56.1\,{\tiny$\pm$\,0.9} & 47.3\,{\tiny$\pm$\,0.7} & 35.5\,{\tiny$\pm$\,0.6} & 92.6\,{\tiny$\pm$\,0.1} & 37.6\,{\tiny$\pm$\,0.8} & 84.5\,{\tiny$\pm$\,0.3} & 68.0\,{\tiny$\pm$\,2.4} & $-$34.6\,{\tiny$\pm$\,1.0} \\
 Residual-branch pruning, 8 branches & 53.9\,{\tiny$\pm$\,0.3} & 42.6\,{\tiny$\pm$\,0.2} & 30.9\,{\tiny$\pm$\,0.3} & 92.3\,{\tiny$\pm$\,0.0} & 32.8\,{\tiny$\pm$\,0.2} & 82.1\,{\tiny$\pm$\,0.2} & 56.6\,{\tiny$\pm$\,0.6} & $-$39.4\,{\tiny$\pm$\,1.4} \\
 Spatial SVD, 2$\times$ fewer MACs & 82.3\,{\tiny$\pm$\,0.7} & 70.7\,{\tiny$\pm$\,0.6} & 73.4\,{\tiny$\pm$\,1.5} & 96.2\,{\tiny$\pm$\,0.1} & 71.0\,{\tiny$\pm$\,0.3} & 96.3\,{\tiny$\pm$\,0.1} & 72.6\,{\tiny$\pm$\,2.4} & $-$1.3\,{\tiny$\pm$\,1.4} \\
+Spatial SVD 2$\times$ + static PTQ & 80.7\,{\tiny$\pm$\,0.9} & 71.2\,{\tiny$\pm$\,0.7} & 72.0\,{\tiny$\pm$\,2.2} & 96.0\,{\tiny$\pm$\,0.1} & 70.3\,{\tiny$\pm$\,0.5} & 96.2\,{\tiny$\pm$\,0.1} & 70.3\,{\tiny$\pm$\,2.0} & $-$2.0\,{\tiny$\pm$\,1.5} \\
+Spatial SVD 2$\times$ + QAT & 81.9\,{\tiny$\pm$\,1.1} & 68.3\,{\tiny$\pm$\,1.9} & 74.2\,{\tiny$\pm$\,1.4} & 96.0\,{\tiny$\pm$\,0.2} & 69.8\,{\tiny$\pm$\,1.5} & 96.1\,{\tiny$\pm$\,0.2} & 69.0\,{\tiny$\pm$\,3.0} & $-$2.4\,{\tiny$\pm$\,0.5} \\
 \bottomrule
 \end{tabular}
 \end{table}

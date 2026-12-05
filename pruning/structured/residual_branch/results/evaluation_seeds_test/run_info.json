@@ -1,0 +1,230 @@
+{
+  "split": "test",
+  "n_images": 1502,
+  "classes": [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "vasc"
+  ],
+  "device": "performance metrics: cuda for FP32 models (NVIDIA A40-24Q, TF32 off), cpu for INT8 models; timing: cpu",
+  "efficiency_and_environment": "copied from pruning/structured/residual_branch/results/evaluation_seeds (CPU session; speed, size and energy do not depend on the images)",
+  "format": "fused + TorchScript",
+  "format_details": {
+    "fp32": "weights in torchvision.models.quantization.resnet18 (quantize=False), fuse_model(), torch.jit.trace",
+    "weight_only_per_channel": "dequantized to FP32, then as fp32",
+    "weight_only_per_tensor": "dequantized to FP32, then as fp32",
+    "ptq_static": "saved fused INT8 TorchScript (torch.jit.script), loaded as is",
+    "qat": "saved fused INT8 TorchScript (torch.jit.script), loaded as is",
+    "pruned / control": "whole saved FP32 module (pruning/structured/filter/models), fuse_model(), torch.jit.trace",
+    "sparse": "whole saved FP32 module with exact zeros (pruning/unstructured/models), fuse_model(), torch.jit.trace; dense kernels",
+    "blocks": "whole saved FP32 module, removed blocks are nn.Identity (pruning/structured/whole_block/models), fuse_model() + Conv-BN(-ReLU) Sequential fusion, torch.jit.trace",
+    "svd": "whole saved FP32 module, block 3x3 convs as Sequential(3x1, 1x3) (low_rank/spatial_svd/models), svd_layers.fuse_decomposed (BN folded into the conv before it) + fuse_model(), torch.jit.trace",
+    "svd_ptq": "saved fused INT8 TorchScript (torch.jit.script) from low_rank/spatial_svd/quantize_ptq.py, loaded as is"
+  },
+  "models": [
+    "fp32",
+    "control_seed1",
+    "control_seed2",
+    "branches1_seed1",
+    "branches1_seed2",
+    "branches2_seed1",
+    "branches2_seed2",
+    "branches3_seed1",
+    "branches3_seed2",
+    "branches4_seed1",
+    "branches4_seed2",
+    "branches5_seed1",
+    "branches5_seed2",
+    "branches6_seed1",
+    "branches6_seed2",
+    "branches7_seed1",
+    "branches7_seed2",
+    "branches8_seed1",
+    "branches8_seed2"
+  ],
+  "fused_vs_unfused_check": [
+    {
+      "model": "fp32",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.621246337890625e-05,
+      "max_abs_probability_difference": 3.6656856536865234e-06
+    },
+    {
+      "model": "control_seed1",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.09808349609375e-05,
+      "max_abs_probability_difference": 4.410743713378906e-06
+    },
+    {
+      "model": "control_seed2",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.621246337890625e-05,
+      "max_abs_probability_difference": 3.3974647521972656e-06
+    },
+    {
+      "model": "branches1_seed1",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.002716064453125e-05,
+      "max_abs_probability_difference": 3.814697265625e-06
+    },
+    {
+      "model": "branches1_seed2",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.5735626220703125e-05,
+      "max_abs_probability_difference": 5.424022674560547e-06
+    },
+    {
+      "model": "branches2_seed1",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.430511474609375e-05,
+      "max_abs_probability_difference": 2.205371856689453e-06
+    },
+    {
+      "model": "branches2_seed2",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.33514404296875e-05,
+      "max_abs_probability_difference": 3.635883331298828e-06
+    },
+    {
+      "model": "branches3_seed1",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.6689300537109375e-05,
+      "max_abs_probability_difference": 2.682209014892578e-06
+    },
+    {
+      "model": "branches3_seed2",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.0371208190917969e-05,
+      "max_abs_probability_difference": 2.8312206268310547e-06
+    },
+    {
+      "model": "branches4_seed1",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.5762786865234375e-06,
+      "max_abs_probability_difference": 1.0728836059570312e-06
+    },
+    {
+      "model": "branches4_seed2",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 4.172325134277344e-06,
+      "max_abs_probability_difference": 1.2814998626708984e-06
+    },
+    {
+      "model": "branches5_seed1",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.86102294921875e-06,
+      "max_abs_probability_difference": 7.152557373046875e-07
+    },
+    {
+      "model": "branches5_seed2",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.384185791015625e-06,
+      "max_abs_probability_difference": 6.556510925292969e-07
+    },
+    {
+      "model": "branches6_seed1",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.0994415283203125e-06,
+      "max_abs_probability_difference": 5.960464477539062e-07
+    },
+    {
+      "model": "branches6_seed2",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.933906555175781e-06,
+      "max_abs_probability_difference": 1.0728836059570312e-06
+    },
+    {
+      "model": "branches7_seed1",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.6954879760742188e-06,
+      "max_abs_probability_difference": 1.043081283569336e-06
+    },
+    {
+      "model": "branches7_seed2",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.6954879760742188e-06,
+      "max_abs_probability_difference": 1.2218952178955078e-06
+    },
+    {
+      "model": "branches8_seed1",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.384185791015625e-06,
+      "max_abs_probability_difference": 4.172325134277344e-07
+    },
+    {
+      "model": "branches8_seed2",
+      "n_images": 1502,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.4437904357910156e-06,
+      "max_abs_probability_difference": 5.960464477539062e-07
+    }
+  ],
+  "cpu": "Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz",
+  "logical_cpus": 32,
+  "threads": [
+    1,
+    4
+  ],
+  "threads_main": 1,
+  "interop_threads": 1,
+  "repeats": 3,
+  "warmup_runs": 30,
+  "latency_runs": 200,
+  "throughput_batch_size": 32,
+  "peak_memory": "psutil RSS, sampled every 1 ms during load + warm-up",
+  "energy_threads": 1,
+  "energy_min_seconds": 60,
+  "bootstrap_resamples": 1000,
+  "bootstrap_seed": 0,
+  "quantized_engine": "x86",
+  "flops_counted_on": "fused FP32 architecture, for every model",
+  "torch": "2.12.0+cu126",
+  "python": "3.11.6",
+  "country_for_co2e": "TUN",
+  "date_utc": "2026-12-05T17:47:11+00:00",
+  "sha256": {
+    "fp32": "1233528ddb3f0ebab9eeae6dae36acbc98292cc9aa34dadb7e553d5852077927",
+    "control_seed1": "66a43682c870cfb6019122b8ba7e5a1e940392bf11904a0cdce92c01e3408518",
+    "control_seed2": "086a61fd66c6958851258773ef095a8d986a2191d8ee9c065aaac49f86e46fd0",
+    "branches1_seed1": "8644f0ee6de1d3fea6648c2366a65399cb2d26ec5d56ce13caa452abfea67a58",
+    "branches1_seed2": "fda8cdb624c356f2c9f466913ea4e14103e15809fdb3f24eb45cb539585d90f7",
+    "branches2_seed1": "d7c823fff1fe6395248f6f2e546f2d9788a44ffbf97430fc0459f519023fcf03",
+    "branches2_seed2": "a52fc81cb69ed0123d326aa7ca3f55fff2cfe45c5258f2e2453b9b2f7779eae1",
+    "branches3_seed1": "0827529c2ebf32ef8fb23835457fd677e40e018cae12ca4925770f42c69b45dc",
+    "branches3_seed2": "184c7ba0c041ee32d0ff1e7fb643afb74f5599c2b5d9c25ba778a2bb073a1c51",
+    "branches4_seed1": "8187731337ba8828e85c477e402680deac101f61f502c9986b6af9894219b058",
+    "branches4_seed2": "5b3d0f04ef62474ef5b8030a548cbccf8fa19d8e838028d0959dcfc721b0ce74",
+    "branches5_seed1": "e7042dbb223f32c25edba97334513e1e0e9576a95f7e4bb2717e9ec60b5be2a1",
+    "branches5_seed2": "5e3ae00c1ebf919a8b1bc9f84021fa8cb876e2497cf3402fd99109fa8fc49029",
+    "branches6_seed1": "7ceea3fbb67cf6ec74df4e046ac714ce964590253a11636dfb3b5df24f362f90",
+    "branches6_seed2": "6a291898a18a737af97fdcf997ed2fbb2e007a4b400ca831541c959f7981dce0",
+    "branches7_seed1": "df408aa06c5c37cb3594954a885be6069591b97a2c2bb558456e50c6ed0f3dc2",
+    "branches7_seed2": "b3afbcc5b9528236542f06eacc6aa63083632719ae00a2e7287083c36437d605",
+    "branches8_seed1": "48149be4295e1b9622d1d89077f420304e245e18cb85e10b6a82ed633a01a00a",
+    "branches8_seed2": "52bb34cc4b7405ea7be9a172b7f8ea87fb292be271e018b483c1dce8f7edce7d",
+    "split_csv": "d7b17a1900f233db66a2e76d66eea333863404c53ea4fa2c154dbecd6cfe4f82",
+    "config": "da7f6b852cd0d4a6d7715ee26a768c614f7cab1b14af562546360a9f4409f73e"
+  }
+}

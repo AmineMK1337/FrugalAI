@@ -15,7 +15,7 @@ environment/ (energy, CO2e).
 Writes low_rank/spatial_svd/comparaison/{fp32_vs_svd_ptq_vs_qat_validation.{png,pdf}, comparison_validation.csv,
 comparison_validation.md, performance/, efficiency/, environment/}.
 
-Usage: python low_rank/spatial_svd/comparaison/plot_comparison.py
+Usage: python low_rank/spatial_svd/comparaison/plot_comparison.py [--split validation|test]
 """
 import importlib.util
 import sys
@@ -30,7 +30,9 @@ import pandas as pd  # noqa: E402
 
 OUT = Path(__file__).resolve().parent
 ROOT = OUT.parents[2]
-RESULTS = OUT.parent / "results" / "evaluation_int8" / "comparison"
+SPLIT = "test" if "--split" in sys.argv and sys.argv[sys.argv.index("--split") + 1] == "test" else "validation"
+N_IMAGES = "1,502" if SPLIT == "test" else "1,532"
+RESULTS = OUT.parent / "results" / ("evaluation_int8_test" if SPLIT == "test" else "evaluation_int8") / "comparison"
 SEEDS = (42, 1, 2)
 # same colours and hatches as FP32 / INT8 static PTQ / INT8 QAT in evaluation/plot_results.py
 STYLES = {
@@ -55,7 +57,7 @@ EXTRA = [("gflops", "FLOPs per image (G)", "{:.2f}"), ("params", "Parameters", "
 
 
 def load(kind):
-    table = pd.read_csv(RESULTS / kind / "table_validation.csv")
+    table = pd.read_csv(RESULTS / kind / f"table_{SPLIT}.csv")
     if "threads" in table:
         table = table[table["threads"] == 1]
     return table.set_index("model")
@@ -106,7 +108,7 @@ def main():
             ax1.text(bar.get_x() + bar.get_width() / 2, v + 0.5, f"{v:.1f}", ha="center", va="bottom", fontsize=7.5)
     ax1.set_xticks(x, [label.replace(" ", "\n", 1) for _, label in METRICS], fontsize=9)
     ax1.set_ylim(50, 102)
-    ax1.set_ylabel("Validation score (%)")
+    ax1.set_ylabel(f"{SPLIT.capitalize()} score (%)")
     ax1.grid(axis="y", color=GRID)
     ax1.set_axisbelow(True)
     ax1.legend(loc="lower left", fontsize=8.5, frameon=False, ncol=1, bbox_to_anchor=(0, 1.0))
@@ -158,10 +160,10 @@ def main():
              "Energy = CodeCarbon estimate.", transform=ax3.transAxes, fontsize=8.5, color=MUTED, va="top")
     ax3.set_title("Efficiency (CPU, batch 1)", loc="left", fontsize=11, fontweight="semibold")
 
-    fig.suptitle("FP32 baseline vs spatial SVD 2× + INT8 (static PTQ, QAT) — validation set, 1,532 images, "
+    fig.suptitle(f"FP32 baseline vs spatial SVD 2× + INT8 (static PTQ, QAT) — {SPLIT} set, {N_IMAGES} images, "
                  "one evaluation session", x=0.04, ha="left", fontsize=13, fontweight="semibold", y=1.02)
     for ext in ("png", "pdf"):
-        fig.savefig(OUT / f"fp32_vs_svd_ptq_vs_qat_validation.{ext}", dpi=200, bbox_inches="tight")
+        fig.savefig(OUT / f"fp32_vs_svd_ptq_vs_qat_{SPLIT}.{ext}", dpi=200, bbox_inches="tight")
 
     # table: means (seed min-max for the SVD variants)
     rows = []
@@ -178,10 +180,11 @@ def main():
         row["Speed-up 4 threads"] = round(e["fp32"]["latency_median_ms_4t"] / e[name]["latency_median_ms_4t"], 2)
         rows.append(row)
     table = pd.DataFrame(rows)
-    table.to_csv(OUT / "comparison_validation.csv", index=False)
+    table.to_csv(OUT / f"comparison_{SPLIT}.csv", index=False)
 
     md = ["# FP32 baseline vs spatial SVD 2× + INT8 (static PTQ, QAT)", "",
-          "Validation split (1,532 images), one evaluation session (`low_rank/spatial_svd/results/evaluation_int8`). "
+          f"{SPLIT.capitalize()} split ({N_IMAGES} images), one evaluation session "
+          f"(`low_rank/spatial_svd/results/{RESULTS.parent.name}`). "
           "SVD + INT8 = mean of seeds 42, 1, 2; in brackets: change vs FP32 in points, and number of seeds whose "
           "change is significant (paired bootstrap, p < 0.05).", "",
           "| Metric | FP32 | SVD 2× + PTQ | SVD 2× + QAT |", "|---|---|---|---|"]
@@ -192,9 +195,9 @@ def main():
     for k, title, fmt in EFFICIENCY + EXTRA:
         cells = [f"{fmt.format(e[n][k])} ({vs_fp32(e[n][k], e['fp32'][k], k)})" for n in ("ptq", "qat")]
         md.append(f"| {title} | {fmt.format(e['fp32'][k])} | {cells[0]} | {cells[1]} |")
-    md += ["", "Figure: `fp32_vs_svd_ptq_vs_qat_validation.png`. Regenerate with "
+    md += ["", f"Figure: `fp32_vs_svd_ptq_vs_qat_{SPLIT}.png`. Regenerate with "
            "`python low_rank/spatial_svd/comparaison/plot_comparison.py`."]
-    (OUT / "comparison_validation.md").write_text("\n".join(md) + "\n")
+    (OUT / f"comparison_{SPLIT}.md").write_text("\n".join(md) + "\n")
     print("\n".join(md))
     standard_plots()
 
@@ -212,7 +215,7 @@ def standard_plots():
             pr.STYLE[f"svd200_seed{seed}_{kind}"] = dict(
                 label=f"Spatial SVD 2x + INT8 {'static PTQ' if kind == 'ptq' else 'QAT'} (seed {seed})",
                 short=f"SVD 2x + INT8\n{kind.upper()} s{seed}", color=s["color"], hatch=s["hatch"])
-    pr.main("validation", RESULTS.parent, ["fp32", *runs("ptq"), *runs("qat")],
+    pr.main(SPLIT, RESULTS.parent, ["fp32", *runs("ptq"), *runs("qat")],
             groups={f"svd200_{k}_mean3": runs(k) for k in ("ptq", "qat")}, out=OUT, per_model=False)
 
 

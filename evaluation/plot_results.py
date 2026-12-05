@@ -425,7 +425,7 @@ def comparison(split, out=None):
         ax.set_title(title, loc="left", fontsize=10)
     for ax in (axes if len(MODELS) > 6 else axes[:1]):
         ax.set_ylabel("Latency per image, batch 1 (ms)")
-    fig.suptitle(f"Latency, all models ({FORMAT}, {split} image; number = median, ms)", x=0.01, ha="left", fontweight="semibold")
+    fig.suptitle(f"Latency, all models ({FORMAT}, batch 1; number = median, ms)", x=0.01, ha="left", fontweight="semibold")
     fig.tight_layout()
     save(fig, out / "efficiency", "latency", split)
 
@@ -471,8 +471,11 @@ def main(split="validation", results=None, models=None, groups=None, out=None, p
         model_plots(model, split)
     for name, runs in GROUPS.items():  # style of the first run, labelled as a mean
         first = STYLE[runs[0]]
-        STYLE[name] = dict(first, label=re.sub(r"seed \d+", f"mean of {len(runs)} seeds", first["label"]),
-                           short=re.sub(r"s\d+", f"mean{len(runs)}", first["short"]))
+        seeds = "/".join(r.rsplit("_seed", 1)[-1].split("_")[0] if "_seed" in r else "42" for r in runs)
+        label = re.sub(r"seed \d+", f"mean of seeds {seeds}", first["label"])
+        short = re.sub(r"s\d+", f"mean s{seeds}", first["short"])
+        STYLE[name] = dict(first, label=label if label != first["label"] else f"{label} (mean of seeds {seeds})",
+                           short=short if short != first["short"] else f"{short}\nmean s{seeds}")
     members = {r for runs in GROUPS.values() for r in runs}
     individual = MODELS
     MODELS = []
