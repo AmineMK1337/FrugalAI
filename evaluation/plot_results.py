@@ -77,13 +77,13 @@ def add_style(model):
                             hatch=BLOCK_HATCHES.get(k, "//"))
     elif model.startswith("svd"):
         target = int(model[len("svd"):].split("_")[0])
-        recal = model.endswith("_recal")
+        recal, ptq = model.endswith("_recal"), model.endswith("_ptq")
         seed = seed.split("_")[0]
         stage = ", BN recal., no fine-tuning" if recal else ""
-        STYLE[model] = dict(label=f"Spatial SVD {target / 100:g}x (seed {seed}{stage})",
-                            short=f"SVD {target / 100:g}x\ns{seed}{' recal' if recal else ''}",
+        STYLE[model] = dict(label=f"Spatial SVD {target / 100:g}x{' + INT8 static PTQ' if ptq else ''} (seed {seed}{stage})",
+                            short=f"SVD {target / 100:g}x\ns{seed}{' recal' if recal else ' INT8' if ptq else ''}",
                             color=SVD_COLORS.get(target, ("#fb9a99", "#e31a1c"))[0 if recal else 1],
-                            hatch="//" if recal else "")
+                            hatch="//" if recal else "xx" if ptq else "")
     elif model.startswith("qat_seed"):
         STYLE[model] = dict(label=f"INT8 QAT (seed {seed})", short=f"INT8\nQAT s{seed}",
                             color={"1": "#b79ae0", "2": "#5e3a99"}.get(seed, "#8b5cc7"), hatch="...")

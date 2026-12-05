@@ -1,0 +1,8 @@
+model,format,threads,energy_wh_per_1000,co2e_g_per_1000,estimated_power_w,seconds_per_run,source,grid_g_per_kwh,country,energy_wh_per_1000_change_vs_fp32_pct,co2e_g_per_1000_change_vs_fp32_pct
+fp32,fused + TorchScript,1,3.2051881651361747,1.8075850968575369,255.7060903110041,70.13830225588754,estimate (CodeCarbon process mode; no RAPL counter on this VM),563.956,TUN,0.0,0.0
+ptq_static,fused + TorchScript,1,0.4522193497634789,0.2550318156152125,254.36679847354264,69.05192132503726,estimate (CodeCarbon process mode; no RAPL counter on this VM),563.956,TUN,-85.89102023143575,-85.89102023143575
+qat,fused + TorchScript,1,0.4548044615330597,0.2564897049083382,252.888173514534,69.20180951384827,estimate (CodeCarbon process mode; no RAPL counter on this VM),563.956,TUN,-85.81036625306093,-85.81036625306093
+svd200_seed42,fused + TorchScript,1,2.441516300695972,1.3769077668752978,254.34655348807945,107.46844006492756,estimate (CodeCarbon process mode; no RAPL counter on this VM),563.956,TUN,-23.826116442925194,-23.826116442925205
+svd200_seed42_ptq,fused + TorchScript,1,0.3200203057390512,0.1804773715433724,251.45704169414623,62.58634289214388,estimate (CodeCarbon process mode; no RAPL counter on this VM),563.956,TUN,-90.01555324520379,-90.01555324520379
+svd200_seed1_ptq,fused + TorchScript,1,0.3189694465563076,0.179884733202109,254.42641677487816,62.62254415103234,estimate (CodeCarbon process mode; no RAPL counter on this VM),563.956,TUN,-90.04833943835693,-90.04833943835693
+svd200_seed2_ptq,fused + TorchScript,1,0.3208540348521608,0.1809475580790852,254.93040676835597,62.68947752099484,estimate (CodeCarbon process mode; no RAPL counter on this VM),563.956,TUN,-89.98954138349225,-89.98954138349225

@@ -49,3 +49,7 @@ pruning/structured/whole_block/models/*_recal.pt
 low_rank/spatial_svd/models/*_raw.pt
 low_rank/spatial_svd/models/*_recal.pt
 low_rank/**/evaluation*/tmp*/
+
+# Tucker-2 speed check: random-weight TorchScript models and timing scratch
+low_rank/tucker2/models/
+low_rank/tucker2/results/work/
