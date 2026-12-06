@@ -59,7 +59,9 @@ Filter pruning & Whole convolution filters removed: thinner layers. & L1 norm of
 Block pruning & Whole residual blocks replaced by identity: shallower network. & Removed in a greedy order: \texttt{layer2.1}, \texttt{layer1.0}, \texttt{layer3.1}, \texttt{layer4.1}, \texttt{layer1.1} (1 to 5 blocks); BatchNorm re-estimated on 2{,}000 training images before fine-tuning. & 10 ep. \\
 Residual-branch pruning & The two convolutions of a block removed, its shortcut kept (for the 3 downsampling blocks, the $1{\times}1$ projection + ReLU stays). & Same greedy ranking as block pruning, over all 8 blocks: \texttt{layer2.1}, \texttt{layer1.0}, \texttt{layer3.1}, \texttt{layer4.1}, \texttt{layer4.0}, \texttt{layer2.0}, \texttt{layer1.1}, \texttt{layer3.0}. For 1--4 branches the model is identical to block pruning, so only 5--8 are reported. & 10 ep. \\
 Spatial SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3{\times}1$ conv to $r$ channels followed by a $1{\times}3$ conv. & Factors fitted on the layer's real inputs/outputs (whitened SVD + least-squares refit, 2{,}000 training images); per-layer ranks chosen greedily for 1.25/1.5/2/3$\times$ fewer MACs in the block convs; BatchNorm re-estimated before fine-tuning. & 10 ep. \\
+Tucker-2 (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $1{\times}1$ conv to $R_1$ channels, a $3{\times}3$ conv to $R_2$ channels and a $1{\times}1$ conv back. & Same calibration images, rank selection (2/3$\times$ fewer MACs), BatchNorm re-estimation and fine-tuning as spatial SVD; factors fitted on real inputs/outputs (whitened SVD of the input side, output eigenvectors, least-squares refit). Run after the test evaluation of the other models. & 10 ep. \\
 Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then quantized to W8A8. & Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT above, starting from the PTQ ranges. & PTQ: no; QAT: 10 ep. \\
+Tucker-2 2$\times$ + INT8 & The fine-tuned Tucker-2 2$\times$ model, then static PTQ (W8A8). & Same recipe and calibration images as SVD 2$\times$ + static PTQ, no training. & No \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -67,7 +69,7 @@ Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then 
 % ---------------------------------------------------------------- Table: validation vs test
 \begin{sidewaystable}
 \centering
-\caption{Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \%. $^{\ast}$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same direction). $^{\dagger}$: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, $\Delta$Energy: CPU, independent of the images.}
+\caption{Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \%. $^{\ast}$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same direction). $^{\dagger}$: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, $\Delta$Energy: CPU, independent of the images. $^{d}$: Tucker-2, run after the test evaluation of the other models with its settings fixed on validation beforehand; it does not replace the final model.}
 \label{tab:val-test}
 \scriptsize
 \setlength{\tabcolsep}{2.0pt}
@@ -118,9 +120,16 @@ Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then 
 \quad 2$\times$ fewer MACs$^{\dagger}$ & 82.3 & 81.5 & 70.7 & 73.1 & 71.0 & 72.2 & 96.3 & 95.8 & 72.6 & 66.9 & 1.39 & 21.5 & $-$25 \\
 \quad 3$\times$ fewer MACs & 74.9$^{\ast}$ & 73.8$^{\ast}$ & 71.5 & 68.7$^{\ast}$ & 67.1 & 62.7$^{\ast}$ & 95.3$^{\ast}$ & 94.5$^{\ast}$ & 75.1$^{\ast}$ & 71.3$^{\ast}$ & 1.67 & 14.1 & $-$36 \\
 \addlinespace[2pt]
+\multicolumn{14}{l}{\textit{Low-rank factorization (Tucker-2 of the block convs), after fine-tuning$^{d}$}} \\
+\quad 2$\times$ fewer MACs$^{\dagger}$ & 81.1 & 80.0 & 73.4 & 73.2 & 71.8 & 69.9 & 96.2 & 96.2 & 71.3 & 67.1 & 1.56 & 19.3 & $-$24 \\
+\quad 3$\times$ fewer MACs & 80.6 & 79.3$^{\ast}$ & 75.2 & 74.7 & 72.5 & 70.2 & 96.2 & 95.7$^{\ast}$ & 77.5$^{\ast}$ & 71.3$^{\ast}$ & 1.85 & 12.4 & $-$32 \\
+\addlinespace[2pt]
 \multicolumn{14}{l}{\textit{Combined: spatial SVD 2$\times$ + INT8 (W8A8)}} \\
 \quad + static PTQ$^{\dagger}$ & 80.7 & 80.2 & 71.2 & 73.9 & 70.3 & 71.4 & 96.2 & 95.6$^{\ast}$ & 70.3 & 65.3 & 10.07 & 5.6 & $-$90 \\
 \quad + QAT$^{\dagger}$ & 81.9 & 81.1 & 68.3 & 71.2 & 69.8 & 71.7 & 96.1 & 95.7$^{\ast}$ & 69.0 & 63.1 & 10.06 & 5.6 & $-$90 \\
+\addlinespace[2pt]
+\multicolumn{14}{l}{\textit{Combined: Tucker-2 2$\times$ + INT8 (W8A8)$^{d}$}} \\
+\quad + static PTQ$^{\dagger}$ & 54.2$^{\ast}$ & 53.5$^{\ast}$ & 53.5$^{\ast}$ & 54.9$^{\ast}$ & 44.0$^{\ast}$ & 46.6$^{\ast}$ & 87.7$^{\ast}$ & 87.8$^{\ast}$ & 57.0 & 49.3 & 9.27 & 5.0 & $-$90 \\
 \bottomrule
 \end{tabular}
 \end{sidewaystable}
@@ -152,7 +161,7 @@ Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then 
 \multicolumn{20}{l}{\textit{Unstructured pruning (weights zeroed)$^{b}$, after fine-tuning}} \\
 \quad 30\% of weights zeroed & 81.6 & 72.4 & 70.1 & 95.7 & 70.4 & 96.3 & 62.9 & 44.82 & 1.00 & 11.18 & 3.64 & 50.9 & 1.00 & 14.7 & 78 & 76.5 & 3.32 & $-$2 & 1.87 \\
 \quad 50\% of weights zeroed & 80.4 & 73.4 & 66.9$^{\ast}$ & 95.6 & 69.4 & 96.0 & 53.9$^{\ast}$ & 44.82 & 1.00 & 11.18 & 3.64 & 50.8 & 1.00 & 14.7 & 76 & 77.1 & 3.26 & $-$4 & 1.84 \\
-\quad 70\% of weights zeroed$^{\dagger}$ & \textbf{82.1} & \textbf{74.5} & 71.6 & 95.8 & 72.6 & 95.8 & 64.3 & 44.82 & 1.00 & 11.18 & 3.64 & 50.8 & 1.00 & 14.7 & 77 & 77.8 & 3.31 & $-$2 & 1.87 \\
+\quad 70\% of weights zeroed$^{\dagger}$ & \textbf{82.1} & 74.5 & 71.6 & 95.8 & 72.6 & 95.8 & 64.3 & 44.82 & 1.00 & 11.18 & 3.64 & 50.8 & 1.00 & 14.7 & 77 & 77.8 & 3.31 & $-$2 & 1.87 \\
 \quad 90\% of weights zeroed & 77.2$^{\ast}$ & 70.8 & 62.5$^{\ast}$ & 95.5 & 64.8$^{\ast}$ & 95.1$^{\ast}$ & 65.9 & 44.82 & 1.00 & 11.18 & 3.64 & 50.9 & 1.00 & 14.6 & 78 & 77.4 & 3.29 & $-$3 & 1.86 \\
 \addlinespace[2pt]
 \multicolumn{20}{l}{\textit{Filter pruning (filters removed), after fine-tuning}} \\
@@ -180,19 +189,27 @@ Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then 
 \quad 2$\times$ fewer MACs$^{\dagger}$ & 81.5 & 73.1 & 73.1 & 95.7 & 72.2 & 95.8 & 66.9 & 21.52 & 2.08 & 5.35 & 1.95 & 36.4 & 1.39 & 13.1 & 97 & 58.6 & 2.50 & $-$25 & 1.41 \\
 \quad 3$\times$ fewer MACs & 73.8$^{\ast}$ & 68.7$^{\ast}$ & 60.1$^{\ast}$ & 95.0$^{\ast}$ & 62.7$^{\ast}$ & 94.5$^{\ast}$ & \textbf{71.3}$^{\ast}$ & 14.06 & 3.19 & 3.49 & 1.40 & 30.5 & 1.67 & 11.1 & 112 & 52.0 & 2.16 & $-$36 & 1.22 \\
 \addlinespace[2pt]
+\multicolumn{20}{l}{\textit{Low-rank factorization (Tucker-2 of the block convs), after fine-tuning$^{d}$}} \\
+\quad 2$\times$ fewer MACs$^{\dagger}$ & 80.0 & 73.2 & 68.6 & 95.6 & 69.9 & 96.2 & 67.1 & 19.25 & 2.33 & 4.78 & 1.94 & 32.6 & 1.56 & 13.1 & 96 & 56.8 & 2.54 & $-$24 & 1.43 \\
+\quad 3$\times$ fewer MACs & 79.3$^{\ast}$ & \textbf{74.7} & 67.8$^{\ast}$ & 95.7 & 70.2 & 95.7$^{\ast}$ & \textbf{71.3}$^{\ast}$ & 12.41 & 3.61 & 3.07 & 1.40 & 27.4 & 1.85 & 11.8 & 111 & 51.0 & 2.27 & $-$32 & 1.28 \\
+\addlinespace[2pt]
 \multicolumn{20}{l}{\textit{Combined: spatial SVD 2$\times$ + INT8 (W8A8)}} \\
-\quad + static PTQ$^{\dagger}$ & 80.2 & 73.9 & 70.7 & 95.6 & 71.4 & 95.6$^{\ast}$ & 65.3 & 5.55 & 8.07 & 5.35 & 1.95 & \textbf{5.1} & \textbf{10.07} & \textbf{1.9} & \textbf{723} & 47.3 & \textbf{0.32} & \textbf{$-$90} & \textbf{0.18} \\
+\quad + static PTQ$^{\dagger}$ & 80.2 & 73.9 & 70.7 & 95.6 & 71.4 & 95.6$^{\ast}$ & 65.3 & 5.55 & 8.07 & 5.35 & 1.95 & \textbf{5.1} & \textbf{10.07} & \textbf{1.9} & 723 & 47.3 & \textbf{0.32} & \textbf{$-$90} & \textbf{0.18} \\
 \quad + QAT$^{\dagger}$ & 81.1 & 71.2 & 74.0 & 95.5 & 71.7 & 95.7$^{\ast}$ & 63.1 & 5.55 & 8.07 & 5.35 & 1.95 & \textbf{5.1} & 10.06 & \textbf{1.9} & 713 & 47.3 & \textbf{0.32} & \textbf{$-$90} & \textbf{0.18} \\
+\addlinespace[2pt]
+\multicolumn{20}{l}{\textit{Combined: Tucker-2 2$\times$ + INT8 (W8A8)$^{d}$}} \\
+\quad + static PTQ$^{\dagger}$ & 53.5$^{\ast}$ & 54.9$^{\ast}$ & 54.2$^{\ast}$ & 92.3$^{\ast}$ & 46.6$^{\ast}$ & 87.8$^{\ast}$ & 49.3 & 5.02 & 8.93 & 4.78 & 1.94 & 5.5 & 9.27 & 2.2 & \textbf{734} & 51.4 & 0.33 & \textbf{$-$90} & 0.19 \\
 \bottomrule
 \end{tabular}
 \begin{tablenotes}[flushleft]
 \scriptsize
 \item \textit{How to read.} Bal.\ Acc.\ = macro recall; Mel.\ Rec.\ = melanoma recall. 95\% CIs are about $\pm$4 points on macro F1, so 1--2 point differences without $^{\ast}$ are not meaningful. For averaged rows ($^{\dagger}$), $^{\ast}$ means significant in all 3 runs in the same direction; per-run spread is in Table~\ref{tab:seed-robustness}. Static PTQ: the saved model (calibration seed 42) only.
-\item \textit{Speed.} Lat.: batch 1, median of 200 runs (30 warm-up), median of 3 interleaved repeats, at 1 thread (1T) and 4 threads (4T). Thr.: batch 32. Peak RAM: memory increase while loading and warming up. GFLOPs are counted on the FP32 graph for every model (INT8 runs the same operations in INT8). Models were timed in 11 sessions and FP32 latency varied from 50.7 to 54.0\,ms between them, so speed-up and $\Delta$Energy are computed against the FP32 model timed in the same session: compare those rather than absolute latencies.
+\item \textit{Speed.} Lat.: batch 1, median of 200 runs (30 warm-up), median of 3 interleaved repeats, at 1 thread (1T) and 4 threads (4T). Thr.: batch 32. Peak RAM: memory increase while loading and warming up. GFLOPs are counted on the FP32 graph for every model (INT8 runs the same operations in INT8). Models were timed in 12 sessions and FP32 latency varied from 50.7 to 54.0\,ms between them, so speed-up and $\Delta$Energy are computed against the FP32 model timed in the same session: compare those rather than absolute latencies.
 \item \textit{Environment.} Per 1{,}000 images at 1 thread. Energy is a CodeCarbon estimate (no hardware power counter; about 250\,W per active thread assumed), so it follows run time; differences below about 5\% are noise. CO$_2$e: Tunisian grid, 564\,g\,CO$_2$e/kWh.
 \item[a] Weights are INT8 on disk only; they are converted back to FP32 when loaded, so speed and energy do not change (by design).
 \item[b] Zeros are still stored and computed, hence no gain in size or speed. Non-zero parameters: 7.83/5.59/3.36/1.13\,M; gzip-compressed file: 32.0/24.3/16.2/7.2\,MB (FP32: 41.6\,MB).
 \item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. Mean of 3 seeds (42, 1, 2).
+\item[d] Tucker-2 was run after the test evaluation of the other models, with its settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum). It does not replace the final model.
 \item[] Every choice (selected epochs, settings, final model) was made on the validation split before the test split was loaded (evaluation/test\_protocol.md); these are the unbiased scores. Performance computed on the GPU for FP32 models, on the CPU for INT8 models (identical to the CPU results on validation); speed, size and energy are the CPU measurements of the validation sessions, which do not depend on the images.
 \end{tablenotes}
 \end{threeparttable}
@@ -226,6 +243,8 @@ Residual-branch pruning, 8 branches & 55.3\,{\tiny$\pm$\,0.2} & 47.7\,{\tiny$\pm
 Spatial SVD, 2$\times$ fewer MACs & 81.5\,{\tiny$\pm$\,0.8} & 73.1\,{\tiny$\pm$\,1.3} & 73.1\,{\tiny$\pm$\,4.5} & 95.7\,{\tiny$\pm$\,0.0} & 72.2\,{\tiny$\pm$\,2.4} & 95.8\,{\tiny$\pm$\,0.1} & 66.9\,{\tiny$\pm$\,2.1} & $+$2.2\,{\tiny$\pm$\,1.6} \\
 Spatial SVD 2$\times$ + static PTQ & 80.2\,{\tiny$\pm$\,0.7} & 73.9\,{\tiny$\pm$\,1.6} & 70.7\,{\tiny$\pm$\,3.2} & 95.6\,{\tiny$\pm$\,0.0} & 71.4\,{\tiny$\pm$\,1.2} & 95.6\,{\tiny$\pm$\,0.1} & 65.3\,{\tiny$\pm$\,1.6} & $+$1.4\,{\tiny$\pm$\,0.4} \\
 Spatial SVD 2$\times$ + QAT & 81.1\,{\tiny$\pm$\,0.7} & 71.2\,{\tiny$\pm$\,0.5} & 74.0\,{\tiny$\pm$\,2.4} & 95.5\,{\tiny$\pm$\,0.1} & 71.7\,{\tiny$\pm$\,0.9} & 95.7\,{\tiny$\pm$\,0.2} & 63.1\,{\tiny$\pm$\,1.9} & $+$1.7\,{\tiny$\pm$\,0.3} \\
+Tucker-2, 2$\times$ fewer MACs & 80.0\,{\tiny$\pm$\,1.3} & 73.2\,{\tiny$\pm$\,1.2} & 68.6\,{\tiny$\pm$\,2.2} & 95.6\,{\tiny$\pm$\,0.2} & 69.9\,{\tiny$\pm$\,1.9} & 96.2\,{\tiny$\pm$\,0.2} & 67.1\,{\tiny$\pm$\,5.7} & 0.0\,{\tiny$\pm$\,2.7} \\
+Tucker-2 2$\times$ + static PTQ & 53.5\,{\tiny$\pm$\,4.5} & 54.9\,{\tiny$\pm$\,2.7} & 54.2\,{\tiny$\pm$\,2.1} & 92.3\,{\tiny$\pm$\,0.7} & 46.6\,{\tiny$\pm$\,3.9} & 87.8\,{\tiny$\pm$\,2.0} & 49.3\,{\tiny$\pm$\,24.3} & $-$23.4\,{\tiny$\pm$\,4.3} \\
 \bottomrule
 \end{tabular}
 \end{table}

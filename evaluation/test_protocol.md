@@ -44,3 +44,21 @@ not touched.
 | 9 | pruning/structured/residual_branch/results/evaluation_seeds | …/evaluation_seeds_test | fp32, control_seed{1,2}, branches{1..8}_seed{1,2} |
 | 10 | low_rank/spatial_svd/results/evaluation | …/evaluation_test | fp32, svd{125,150,200,300}_seed42 and their `_recal` versions |
 | 11 | low_rank/spatial_svd/results/evaluation_seeds | …/evaluation_seeds_test | fp32, svd200_seed{1,2} |
+
+## Addendum, 2026-12-06: Tucker-2 (added after the final evaluation above)
+
+Tucker-2 was run after the test split had been used for the sessions above, so that every compression method is
+measured on the baseline the same way. It does not replace the final model chosen above. Written **before any
+Tucker-2 model was run on the test split**; every choice below was made on validation (low_rank/tucker2, README
+section 13) and is frozen.
+
+| Choice (validation) | Setting |
+|---|---|
+| Factorization | data-aware Tucker-2 of the 16 block 3x3 convs, spatial-SVD calibration subset and greedy rank selection |
+| Targets | 2x (seeds 42, 1, 2) and 3x (seed 42), the targets probed; BN-recalibrated versions of seed 42 also listed |
+| Epoch | best validation macro F1 of 10 (same recipe as spatial SVD) |
+| INT8 | static PTQ of 2x, seeds 42, 1, 2 (calibration seed 42, the 1,000 images of SVD 2x + PTQ) |
+
+| # | Validation session | Test session | Models |
+|---|---|---|---|
+| 12 | low_rank/tucker2/results/evaluation | …/evaluation_test | fp32, svd200_seed42, svd200_seed42_ptq (same-session references), tucker200_seed42_recal, tucker200_seed{42,1,2}, tucker300_seed42_recal, tucker300_seed42, tucker200_seed{42,1,2}_ptq |

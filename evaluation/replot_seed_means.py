@@ -25,7 +25,8 @@ SESSIONS = ["low_rank/spatial_svd/results/evaluation_int8", "quantization/ptq/re
             "pruning/structured/whole_block/results/evaluation_seeds",
             "pruning/structured/residual_branch/results/evaluation",
             "pruning/structured/residual_branch/results/evaluation_seeds",
-            "low_rank/spatial_svd/results/evaluation", "low_rank/spatial_svd/results/evaluation_seeds"]
+            "low_rank/spatial_svd/results/evaluation", "low_rank/spatial_svd/results/evaluation_seeds",
+            "low_rank/tucker2/results/evaluation"]
 
 
 def setting(model):

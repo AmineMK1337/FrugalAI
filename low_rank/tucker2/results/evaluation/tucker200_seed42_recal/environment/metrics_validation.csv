@@ -1,0 +1,2 @@
+model,format,threads,energy_wh_per_1000,co2e_g_per_1000,estimated_power_w,seconds_per_run,source,grid_g_per_kwh,country
+tucker200_seed42_recal,fused + TorchScript,1,2.5083181872406586,1.4145810916034929,254.76567342106867,109.07854202692397,estimate (CodeCarbon process mode; no RAPL counter on this VM),563.956,TUN

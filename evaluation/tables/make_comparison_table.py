@@ -44,6 +44,7 @@ SRC = {
     "L": ROOT / "low_rank/spatial_svd/results/evaluation",  # spatial SVD, all targets, seed 42
     "LS": ROOT / "low_rank/spatial_svd/results/evaluation_seeds",  # spatial SVD 2x, seeds 1, 2
     "I": ROOT / "low_rank/spatial_svd/results/evaluation_int8",  # spatial SVD 2x + INT8 PTQ / QAT, seeds 42, 1, 2
+    "T": ROOT / "low_rank/tucker2/results/evaluation",  # Tucker-2 2x (seeds 42, 1, 2) + PTQ, 3x (seed 42)
 }
 SRC_BY_SPLIT = {"validation": SRC, "test": {k: v.with_name(v.name + "_test") for k, v in SRC.items()}}
 SRC = SRC_BY_SPLIT[SPLIT]
@@ -72,6 +73,13 @@ def svd_model(t):
     if t == 200:
         return Model(pairs=[("L", "svd200_seed42"), ("LS", "svd200_seed1"), ("LS", "svd200_seed2")])
     return Model("L", f"svd{t}_seed42")
+
+
+def tucker_model(t):
+    """Tucker-2 row: 2x is the mean of seeds 42, 1, 2; 3x has seed 42 only (all in one session)."""
+    if t == 200:
+        return Model("T", "tucker200", multi=True)
+    return Model("T", f"tucker{t}_seed42")
 
 
 def read_csv(path):
@@ -281,9 +289,16 @@ def table_variants():
          "Factors fitted on the layer's real inputs/outputs (whitened SVD + least-squares refit, 2{,}000 training "
          "images); per-layer ranks chosen greedily for 1.25/1.5/2/3$\\times$ fewer MACs in the block convs; "
          "BatchNorm re-estimated before fine-tuning.", "10 ep."),
+        ("Tucker-2 (low rank)", "Each $3{\\times}3$ conv of the 8 blocks replaced by a $1{\\times}1$ conv to $R_1$ "
+         "channels, a $3{\\times}3$ conv to $R_2$ channels and a $1{\\times}1$ conv back.",
+         "Same calibration images, rank selection (2/3$\\times$ fewer MACs), BatchNorm re-estimation and "
+         "fine-tuning as spatial SVD; factors fitted on real inputs/outputs (whitened SVD of the input side, "
+         "output eigenvectors, least-squares refit). Run after the test evaluation of the other models.", "10 ep."),
         ("Spatial SVD 2$\\times$ + INT8", "The fine-tuned spatial-SVD 2$\\times$ model, then quantized to W8A8.",
          "Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT "
          "above, starting from the PTQ ranges.", "PTQ: no; QAT: 10 ep."),
+        ("Tucker-2 2$\\times$ + INT8", "The fine-tuned Tucker-2 2$\\times$ model, then static PTQ (W8A8).",
+         "Same recipe and calibration images as SVD 2$\\times$ + static PTQ, no training.", "No"),
     ]
     out = ["% ---------------------------------------------------------------- Table: variants",
            "\\begin{table}[htbp]", "\\centering",
@@ -350,9 +365,13 @@ def make_groups(test):
         for k in range(5, 9)]),
     ("Low-rank factorization (spatial SVD of the block convs), after fine-tuning", [
         (f"{label}$\\times$ fewer MACs", svd_model(t), "method") for t, label in SVD_TARGETS]),
+    ("Low-rank factorization (Tucker-2 of the block convs), after fine-tuning$^{d}$", [
+        (f"{label}$\\times$ fewer MACs", tucker_model(t), "method") for t, label in ((200, "2"), (300, "3"))]),
     ("Combined: spatial SVD 2$\\times$ + INT8 (W8A8)", [
         ("+ static PTQ", Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
         ("+ QAT", Model("I", names=[f"svd200_seed{s}_qat" for s in SEEDS]), "method")]),
+    ("Combined: Tucker-2 2$\\times$ + INT8 (W8A8)$^{d}$", [
+        ("+ static PTQ", Model("T", names=[f"tucker200_seed{s}_ptq" for s in SEEDS]), "method")]),
     ]
 
 
@@ -388,7 +407,8 @@ def table_val_test():
       "split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \\%. "
       f"$^{{\\ast}}$: significant vs.\\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same "
       f"direction). {AVG}: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, "
-      "$\\Delta$Energy: CPU, independent of the images.}")
+      "$\\Delta$Energy: CPU, independent of the images. $^{d}$: Tucker-2, run after the test evaluation of the "
+      "other models with its settings fixed on validation beforehand; it does not replace the final model.}")
     w("\\label{tab:val-test}")
     w("\\scriptsize")
     w("\\setlength{\\tabcolsep}{2.0pt}")
@@ -510,6 +530,8 @@ def table_main():
       + "/".join(f"{nz[s]:.2f}" for s in (30, 50, 70, 90)) + "\\,M; gzip-compressed file: "
       + "/".join(f"{gz[s]:.1f}" for s in (30, 50, 70, 90)) + f"\\,MB (FP32: {gz_fp32:.1f}\\,MB).")
     w("\\item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. Mean of 3 seeds (42, 1, 2).")
+    w("\\item[d] Tucker-2 was run after the test evaluation of the other models, with its settings fixed on "
+      "validation beforehand (evaluation/test\\_protocol.md, addendum). It does not replace the final model.")
     if TEST:
         w("\\item[] Every choice (selected epochs, settings, final model) was made on the validation split before the "
           "test split was loaded (evaluation/test\\_protocol.md); these are the unbiased scores. Performance computed "
@@ -658,6 +680,8 @@ def table_seeds():
         ("Spatial SVD, 2$\\times$ fewer MACs", svd_model(200).runs, control),
         ("Spatial SVD 2$\\times$ + static PTQ", [get("I", f"svd200_seed{s}_ptq") for s in SEEDS], control),
         ("Spatial SVD 2$\\times$ + QAT", [get("I", f"svd200_seed{s}_qat") for s in SEEDS], control),
+        ("Tucker-2, 2$\\times$ fewer MACs", tucker_model(200).runs, control),
+        ("Tucker-2 2$\\times$ + static PTQ", [get("T", f"tucker200_seed{s}_ptq") for s in SEEDS], control),
     ]
     out = []
     w = out.append

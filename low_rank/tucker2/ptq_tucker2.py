@@ -11,7 +11,7 @@ fresh process per run; 1 and 4 threads; 3 interleaved repeats) for FP32, SVD 2x 
 Writes models/tucker<100t>_seed<s>_ptq_int8.pt (TorchScript, gitignored) and
 results/tucker<100t>_seed<s>/{ptq_validation.csv, speed.csv, speed_runs.csv, check.md}.
 
-Usage: .venv/bin/python low_rank/tucker2/ptq_tucker2.py [--target 2] [--seed 42]
+Usage: .venv/bin/python low_rank/tucker2/ptq_tucker2.py [--target 2] [--seed 42] [--no-timing]
 """
 import argparse
 import sys
@@ -75,6 +75,8 @@ def main(args):
           flush=True)
     print(table[["model", "accuracy", "f1_macro", "recall_macro", "melanoma_recall"]].round(4).to_string(
         index=False), flush=True)
+    if args.no_timing:
+        return
 
     sc.OUT = out
     paths = {"fp32": HERE / "models" / "probe_ts" / "fp32.ts",
@@ -109,4 +111,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--target", type=float, default=2.0)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--no-timing", action="store_true", help="quantize and check only (evaluate.py times it)")
     main(parser.parse_args())
