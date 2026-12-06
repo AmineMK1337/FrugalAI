@@ -1,0 +1,520 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs,makecell,threeparttable,rotating,tabularx,amssymb,amsmath}
+\usepackage[table]{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{adjustbox}
+\usepackage[hidelinks]{hyperref}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcommand{\x}{$\times$}
+
+\title{\textbf{FrugalAI: compressing a ResNet-18 skin-lesion classifier for CPU inference}\\[4pt]
+\large Quantization, pruning and low-rank factorization, evaluated on validation and on a held-out test set}
+\author{[Author] \\ Supervisor: [Supervisor]}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent A ResNet-18 fine-tuned on HAM10000 (7 skin-lesion classes) is compressed with nine methods from three
+families: quantization (weight-only INT8, static post-training quantization, quantization-aware training), pruning
+(unstructured, filter, whole-block, residual-branch) and low-rank factorization (spatial SVD, Tucker-2), and with
+combinations of low rank and INT8. Every model is evaluated with one protocol on one CPU (fused + TorchScript,
+latency at 1 and 4 threads, file size, peak memory, an energy estimate and seven classification metrics with paired
+bootstrap tests against the baseline). Every choice is made on the validation split; all models are then evaluated
+once on a held-out test split. INT8 quantization is the most effective single technique (7.5\x{} faster, 4\x{}
+smaller, no loss of macro F1). Spatial SVD at 2\x{} fewer MACs is the best FP32 method (1.4\x{} faster, 2.1\x{}
+smaller, no loss), and combined with static INT8 quantization it gives the final model: \textbf{10.1\x{} faster,
+8\x{} smaller and about 90\% less energy}, with macro F1 71.4 against 72.4 for the baseline on test (not
+significant) and balanced accuracy 73.9 against 73.4. The structured-pruning results do not hold on the test split,
+and Tucker-2, competitive in FP32, does not survive INT8 quantization.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================================================
+\section{Goal}
+
+The aim of the project is to measure \emph{the effect of each compression method on one baseline model}: how much
+faster, smaller and less energy-hungry each method makes it, and what it costs in classification performance. The
+target is CPU inference, where a frugal model matters most (no GPU, small device or shared server).
+
+Three questions guide the work:
+\begin{enumerate}
+\item For each method, what is the best setting that does not significantly degrade the classifier?
+\item Which method gives the best trade-off on a CPU, and do methods combine?
+\item Do the conclusions drawn on the validation split hold on data never used for any choice?
+\end{enumerate}
+
+% =====================================================================================================
+\section{Data and baseline}
+
+\paragraph{Dataset.} HAM10000: 10{,}015 dermoscopy images of 7{,}470 lesions in 7 classes, heavily imbalanced
+(nv 6{,}705, mel 1{,}113, bkl 1{,}099, bcc 514, akiec 327, vasc 142, df 115).
+
+\paragraph{Split.} One fixed split, used by every run, \textbf{by lesion} (all images of a lesion in one partition,
+which prevents near-duplicates from leaking into evaluation) and stratified by diagnosis (seed 42): train 6{,}981
+images, validation 1{,}532, test 1{,}502. Every class's share of every partition is within 0.53 points of its share
+of the dataset; the split files are hashed and checked before and after every run.
+
+\paragraph{Baseline.} ImageNet-pretrained ResNet-18, fine-tuned for 25 epochs (224\x224, batch 32, Adam, learning
+rate $10^{-4}$ with cosine decay, class-weighted cross-entropy, strong augmentation: any rotation, flips, random
+crops of 60--100\%, colour jitter); the epoch with the lowest validation loss is kept. It has 11.18\,M parameters,
+1.82\,GMACs and a 44.8\,MB file. Validation: accuracy 82.2\%, \textbf{macro F1 71.04}, melanoma recall 66.5\%.
+Test: accuracy 81.8\%, \textbf{macro F1 72.42}, balanced accuracy 73.4\%.
+
+Because of the class imbalance, \textbf{macro F1} is the main metric, with balanced accuracy and melanoma recall:
+accuracy alone can hide a model that predicts the majority class (66\% of the images) for every input.
+
+% =====================================================================================================
+\section{Evaluation protocol}
+
+Every model is evaluated by one script (\texttt{evaluation/evaluate.py}) in the same way, so that the only difference
+between two models is the compression.
+
+\begin{itemize}
+\item \textbf{Machine.} KVM virtual machine, Intel Xeon Gold 6348 (AVX-512 with VNNI), 32 vCPUs, PyTorch 2.12,
+quantized backend \texttt{x86}. The GPU is used for training only.
+\item \textbf{Same format.} Every model runs as TorchScript with each convolution fused with its BatchNorm (and
+ReLU). Before measuring, each fused model is checked against its unfused version: identical predictions, logits within
+$3\cdot10^{-5}$.
+\item \textbf{Speed.} Batch-1 latency (30 warm-up runs, 200 timed runs, median), at \textbf{1 thread} (main protocol,
+most reproducible) and 4 threads; throughput at batch 32; peak memory. Each measurement runs in a fresh process, and
+the models of a session are timed in 3 interleaved repeats (median reported), so a slow moment of the machine affects
+every model. Speed-ups are always computed against the FP32 model timed \emph{in the same session}.
+\item \textbf{Energy.} CodeCarbon, at 1 thread, per 1{,}000 images; CO$_2$e with the Tunisian grid
+(564\,g/kWh). The VM has no power counter, so this is an \emph{estimate} (assumed power \x{} run time), useful
+to compare models; differences below about 5\% are noise.
+\item \textbf{Performance and significance.} Accuracy, balanced accuracy, macro precision, specificity, F1 and AUC,
+melanoma recall, each with a 95\% bootstrap CI, and a \textbf{paired bootstrap} test of the change against FP32
+($p<0.05$).
+\item \textbf{Seeds.} One fine-tuning run moves macro F1 by about $\pm$1--2 points with the seed. Every setting that
+is kept or decides a conclusion is repeated with \textbf{seeds 42, 1 and 2}; a change is called significant only if
+it is significant for all seeds in the same direction.
+\item \textbf{Control.} The baseline fine-tuned for 10 more epochs with the compression recipe but no compression.
+Comparing a compressed model with the control separates the effect of compression from that of the extra training.
+\end{itemize}
+
+\paragraph{Use of the splits.} Train: training, fine-tuning and calibration. Validation: every choice (settings,
+epochs, final model). Test: never loaded until the choices were frozen in writing
+(\texttt{evaluation/test\_protocol.md}); then all 11 evaluation sessions (96 model runs) were repeated once on it.
+Tucker-2 was added afterwards with its settings fixed on validation first (Section~\ref{sec:tucker}).
+
+% =====================================================================================================
+\section{Methods}
+
+All methods start from the baseline. Methods that change the weights use the same \textbf{fine-tuning recipe}: 10
+epochs, Adam, learning rate $10^{-4}$ with cosine decay, class-weighted cross-entropy, strong augmentation; the epoch
+with the best validation macro F1 is kept. Table~\ref{tab:variants} in the appendix describes every variant.
+
+\subsection{Quantization (INT8)}
+\begin{itemize}
+\item \textbf{Weight-only INT8}: conv and fc weights stored in 8 bits (per-channel or per-tensor scale) and
+dequantized to FP32 at load time. Only the file shrinks.
+\item \textbf{Static PTQ (W8A8)}: weights (per-channel) and activations (per-tensor) in INT8, integer kernels, ranges
+calibrated on 1{,}000 class-stratified training images; no training. Three calibration sets were tried.
+\item \textbf{QAT (W8A8)}: the same INT8 format, trained for 10 epochs with simulated quantization (learning rate
+$10^{-5}$, BatchNorm frozen and observers fixed for the last 3 epochs).
+\end{itemize}
+
+\subsection{Pruning (FP32)}
+\begin{itemize}
+\item \textbf{Unstructured}: the weights of smallest magnitude (global L1 over all convs and fc) are set to zero,
+30--90\%; the mask is kept during fine-tuning.
+\item \textbf{Filter}: whole filters with the smallest L1 norm are removed (10--40\% in every channel group, with the
+Torch-Pruning dependency graph so residual additions stay consistent): thinner layers.
+\item \textbf{Whole-block}: residual blocks with an identity shortcut are replaced by identity (1--5 blocks), in a
+greedy order chosen on 2{,}000 training images (removal that increases the loss least, BatchNorm re-estimated).
+\item \textbf{Residual-branch}: the two convolutions of a block are removed but its shortcut is kept, so the 3
+downsampling blocks become removable too (1--8 branches).
+\end{itemize}
+
+\subsection{Low-rank factorization (FP32)}
+Both methods replace the 16 $3{\times}3$ convolutions of the residual blocks; the stem, the $1{\times}1$ shortcuts
+and the classifier are untouched. The factors are fitted on the real inputs and outputs of each layer (2{,}000
+training images), per-layer ranks are chosen greedily for a MAC target on the block convolutions, BatchNorm is
+re-estimated, then the model is fine-tuned.
+\begin{itemize}
+\item \textbf{Spatial SVD}: each $3{\times}3$ conv becomes a $3{\times}1$ conv to $r$ channels followed by a
+$1{\times}3$ conv (whitened SVD and least-squares refit). Targets 1.25, 1.5, 2 and 3\x{} fewer MACs.
+Figure~\ref{fig:svd} shows the procedure.
+\item \textbf{Tucker-2}: each $3{\times}3$ conv becomes a $1{\times}1$ conv to $R_1$ channels, a $3{\times}3$ conv to
+$R_2$ channels and a $1{\times}1$ conv back. Targets 2 and 3\x.
+\end{itemize}
+
+\subsection{Combinations}
+The fine-tuned low-rank models at 2\x{} are quantized to INT8 with exactly the static PTQ recipe (same calibration
+images), and spatial SVD also with QAT.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../low_rank/spatial_svd/results/simple/svd_process.png}
+\caption{Spatial SVD: procedure, factorization of one convolution, ranks chosen per layer, and validation macro F1
+through the process (seed 42).}
+\label{fig:svd}
+\end{figure}
+
+% =====================================================================================================
+\section{Results on the validation split}
+\label{sec:val}
+
+All numbers in this section are on the validation split (1{,}532 images), which was also used to pick settings and
+epochs, so they are slightly optimistic. FP32 reference: macro F1 71.04, 50.7\,ms per image at 1 thread.
+
+\subsection{Quantization}
+
+\begin{table}[htbp]
+\centering
+\caption{Quantization (validation). QAT: mean of 3 seeds. Speed-up against the FP32 model of the same session.}
+\label{tab:quant}
+\small
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lccccccc}
+\toprule
+Model & Acc. & Macro F1 & Mel. rec. & Size (MB) & Speed-up 1T & Speed-up 4T & Energy \\
+\midrule
+FP32 baseline & 82.18 & 71.04 & 66.47 & 44.8 & 1.00\x & 1.00\x & -- \\
+Weight-only, per-channel & 82.70 & 71.03 & 64.74 & 11.3 & 1.00\x & 0.98\x & $-$2\% \\
+Weight-only, per-tensor & 81.27 & 70.22 & 69.36 & 11.3 & 0.99\x & 1.00\x & 0\% \\
+Static PTQ & 82.44 & 70.72 & 65.90 & 11.3 & 7.47\x & 6.88\x & $-$87\% \\
+QAT (3 seeds) & 82.66 & 71.36 & 73.03 & 11.3 & 7.52\x & 7.05\x & $-$87\% \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{itemize}
+\item Weight-only INT8 shrinks the file 4\x{} with no significant change, but gives no speed or energy gain: the
+computation stays FP32.
+\item \textbf{Static PTQ and QAT are 7.5\x{} faster at 1 thread, 4\x{} smaller and use an estimated 87\% less
+energy, with no significant change of macro F1} (PTQ $-$0.3, $p=0.69$; QAT +0.3 on 3 seeds). PTQ needs no training
+at all.
+\item A bit-width sweep of the weights (Figure~\ref{fig:bits} in the appendix) shows that performance holds down to 7
+bits and collapses at 4: 8 bits has about one bit of margin.
+\end{itemize}
+
+\subsection{Pruning}
+
+\begin{table}[htbp]
+\centering
+\caption{Pruning (validation), after fine-tuning. 3 seeds where marked, otherwise seed 42. ``Sig.'': number of seeds
+whose change of macro F1 vs FP32 is significant. Control: 72.27 (3 seeds).}
+\label{tab:prune}
+\small
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llcccccc}
+\toprule
+Method & Setting & Seeds & Macro F1 & Sig. & Speed-up 1T & Size (MB) & Energy \\
+\midrule
+Unstructured & 30 / 50\% zeroed & 1 & 72.37 / 72.76 & 0 & 1.00\x & 44.8 & 0\% \\
+ & \textbf{70\% zeroed} & 3 & \textbf{74.02} & 1/3 (+) & 1.00\x & 44.8 (16.2 gzip) & 0\% \\
+ & 90\% zeroed & 1 & 71.03 & 0 & 1.00\x & 44.8 (7.2 gzip) & 0\% \\
+\addlinespace
+Filter & \textbf{10\%} & 3 & \textbf{70.39} & 0 & 1.07\x & 36.3 & $-$6\% \\
+ & 20 / 30 / 40\% & 1 & 67.25 / 63.25 / 60.66 & 0 / 1 / 1 & 1.18 / 1.38 / 1.60\x & 28.8 / 22.2 / 16.4 & up to $-$37\% \\
+\addlinespace
+Whole-block & 1 block & 3 & 71.95 & 0 & 1.10\x & 43.6 & $-$11\% \\
+ & \textbf{2 blocks} & 3 & \textbf{71.23} & 0 & \textbf{1.25\x} & 43.3 & $-$23\% \\
+ & 3 / 4 / 5 blocks & 3 & 67.32 / 62.57 / 54.73 & 2 / 3 / 3 & 1.43 / 1.81 / 2.24\x & 38.6 / 19.7 / 19.4 & $-$33 to $-$51\% \\
+\addlinespace
+Residual-branch & 2 branches (= 2 blocks) & 3 & 71.02 & 0 & 1.25\x & 43.3 & $-$22\% \\
+ & 5 / 8 branches & 3 & 49.80 / 32.84 & 3 / 3 & 2.06 / 4.37\x & 5.5 / 0.8 & $-$48 / $-$70\% \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Unstructured pruning} keeps macro F1 up to 90\% of weights zeroed, but gives \textbf{no speed, memory
+or energy gain}: PyTorch runs the zeros through dense kernels. The only saving is compressed storage.
+\item \textbf{Filter pruning} gains little before it loses accuracy: 1.07\x{} at 10\% (no loss), then a loss that
+grows with the ratio. Fine-tuning is essential: right after pruning, macro F1 falls to 11--38.
+\item \textbf{Whole-block pruning} is the best pruning method: 2 blocks removed is 1.25\x{} faster with no loss on 3
+seeds. From 3 blocks the loss is real.
+\item \textbf{Residual-branch pruning} adds nothing: for 1--4 branches it is the same model as whole-block pruning,
+and removing a downsampling branch (5 or more) costs 21 to 38 points.
+\end{itemize}
+
+\subsection{Low-rank factorization}
+
+\begin{table}[htbp]
+\centering
+\caption{Low-rank factorization (validation), after fine-tuning. 2\x: mean of 3 seeds; other targets seed 42.
+Spatial SVD and Tucker-2 were timed in different sessions; speed-ups are against the FP32 model of each session.}
+\label{tab:lowrank}
+\small
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llccccc}
+\toprule
+Method & Target (block convs) & Params & Macro F1 & Speed-up 1T / 4T & Size (MB) & Energy \\
+\midrule
+Spatial SVD & 1.25\x & 8.95\,M & 71.82 & 1.14 / 1.08\x & 35.9 & $-$12\% \\
+ & 1.5\x & 7.51\,M & 71.82 & 1.12 / 0.95\x & 30.1 & $-$20\% \\
+ & \textbf{2\x{} (3 seeds)} & 5.35\,M & \textbf{70.98} & \textbf{1.39 / 1.14\x} & 21.5 & $-$25\% \\
+ & 3\x & 3.49\,M & 67.12 & 1.67 / 1.34\x & 14.1 & $-$36\% \\
+\addlinespace
+Tucker-2 & 2\x{} (3 seeds) & 4.78\,M & 71.78 & 1.56 / 1.12\x & 19.3 & $-$24\% \\
+ & 3\x & 3.07\,M & 72.47 & 1.85 / 1.24\x & 12.4 & $-$32\% \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Spatial SVD at 2\x{} is the best FP32 method}: half the MACs, 52\% fewer parameters, a 2.1\x{}
+smaller file and 1.39\x{} faster at 1 thread with no loss (70.98 on 3 seeds, $p\ge0.84$ for every seed). At 3\x{} it
+loses 3.9 points, mostly from one early layer (\texttt{layer1.0.conv1}).
+\item The speed gain is smaller than the MAC reduction, especially at 4 threads: two thin convolutions use the
+threads less well than one large one.
+\item Tucker-2 looks slightly better than spatial SVD on validation and is faster at 1 thread; Section~\ref{sec:tucker}
+shows that this does not fully hold on test.
+\end{itemize}
+
+\subsection{Combining low rank and INT8}
+
+\begin{table}[htbp]
+\centering
+\caption{Spatial SVD 2\x{} combined with INT8 (validation, one timing session; SVD + INT8: mean of 3 seeds).}
+\label{tab:combined}
+\small
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lcccccc}
+\toprule
+Model & Macro F1 & Bal. acc. & Latency 1T & Speed-up 1T / 4T & Size (MB) & Energy \\
+\midrule
+FP32 & 71.04 & 71.5 & 50.9\,ms & 1.0 / 1.0\x & 44.8 & -- \\
+Spatial SVD 2\x{} (seed 42) & 70.63 & 70.2 & 36.7\,ms & 1.39 / 1.10\x & 21.5 & $-$27\% \\
+Static PTQ & 70.72 & 71.2 & 6.8\,ms & 7.44 / 7.0\x & 11.3 & $-$87\% \\
+\textbf{SVD 2\x{} + static PTQ} & \textbf{70.28} & \textbf{71.3} & \textbf{5.05\,ms} & \textbf{10.1 / 7.9\x} & \textbf{5.6} & \textbf{$-$90\%} \\
+SVD 2\x{} + QAT & 69.83 & 68.3 & 5.05\,ms & 10.1 / 7.9\x & 5.6 & $-$90\% \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{itemize}
+\item \textbf{The gains multiply}: SVD reduces the number of operations, INT8 the cost of each. On top of INT8, SVD
+adds a further 1.35\x{} at 1 thread. The result is the fastest and smallest model of the project: 10.1\x{} faster,
+8\x{} smaller, the lowest peak memory (47\,MB) and an estimated 90\% less energy.
+\item \textbf{Static PTQ keeps every class-balanced metric} (macro F1, balanced accuracy, AUC, melanoma recall: no
+significant change for any seed). Plain accuracy drops by 2 points for 2 of 3 seeds: quantization mainly shifts
+predictions of the majority class.
+\item QAT does not help here: it recovers plain accuracy but significantly lowers balanced accuracy for 2 of 3 seeds.
+\textbf{Static PTQ is kept: SVD 2\x{} + static PTQ is the final model}, chosen on validation.
+\end{itemize}
+
+% =====================================================================================================
+\section{Held-out test evaluation}
+\label{sec:test}
+
+All models were evaluated once on the test split (1{,}502 images), with every choice frozen beforehand. Speed, size
+and energy do not depend on the images; for the finalists they were re-measured on test images and agree with the
+validation sessions (SVD 2\x{} + PTQ: 10.1\x{} at 1 thread, $-$90.5\% energy). Figure~\ref{fig:valtest} compares
+the two splits for the chosen setting of every method; Table~\ref{tab:test} gives the test results, and
+Table~\ref{tab:val-test} in the appendix lists every model.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/val_vs_test.pdf}
+\caption{Macro F1 on validation (open circles) and test (filled), chosen setting of every method. Dashed line: FP32 on
+test. Seed means where several seeds exist.}
+\label{fig:valtest}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Test split (1{,}502 images), chosen setting of every method. In brackets: change vs FP32 in points, and
+the number of seeds whose change is significant (none if not given).}
+\label{tab:test}
+\small
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lcccccc}
+\toprule
+Method (chosen on validation) & Seeds & Macro F1 val & Macro F1 test & Bal. acc. test & Speed-up 1T & Size (MB) \\
+\midrule
+FP32 baseline & 1 & 71.04 & 72.42 & 73.38 & 1.00\x & 44.8 \\
+FP32 control (+10 epochs) & 3 & 72.27 & 69.98 ($-$2.4) & 72.67 & 1.00\x & 44.8 \\
+Weight-only INT8 & 1 & 71.03 & 72.60 (+0.2) & 72.25 & 1.00\x & 11.3 \\
+Static PTQ INT8 & 1 & 70.72 & 72.62 (+0.2) & 73.41 & 7.47\x & 11.3 \\
+QAT INT8 & 3 & 71.36 & 71.88 ($-$0.5) & 72.26 & 7.52\x & 11.3 \\
+Unstructured 70\% & 3 & 74.02 & 72.59 (+0.2) & 74.54 & 1.00\x & 44.8 \\
+Filter 10\% & 3 & 70.39 & 68.25 ($-$4.2; 2/3) & 70.44 & 1.07\x & 36.3 \\
+Whole-block, 2 blocks & 3 & 71.23 & 68.43 ($-$4.0; 2/3) & 72.03 & 1.27\x & 43.3 \\
+Residual-branch, 2 branches & 3 & 71.02 & 67.87 ($-$4.6; 1/3) & 71.23 & 1.25\x & 43.3 \\
+Spatial SVD 2\x & 3 & 70.98 & 72.23 ($-$0.2) & 73.10 & 1.39\x & 21.5 \\
+Tucker-2 2\x$^{\ast}$ & 3 & 71.78 & 69.95 ($-$2.5; 1/3) & 73.17 & 1.56\x & 19.3 \\
+Tucker-2 3\x$^{\ast}$ & 1 & 72.47 & 70.21 ($-$2.2) & 74.66 & 1.85\x & 12.4 \\
+\textbf{SVD 2\x{} + static PTQ (final)} & 3 & 70.28 & \textbf{71.39 ($-$1.0)} & \textbf{73.90} & \textbf{10.1\x} & \textbf{5.6} \\
+SVD 2\x{} + QAT & 3 & 69.83 & 71.70 ($-$0.7) & 71.24 & 10.1\x & 5.6 \\
+Tucker-2 2\x{} + static PTQ$^{\ast}$ & 3 & 43.95 & 46.55 ($-$25.9; 3/3) & 54.95 & 9.27\x & 5.0 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+
+\smallskip
+\footnotesize $^{\ast}$ Tucker-2: run after the test evaluation of the other models, settings fixed on validation
+first; it does not replace the final model.
+\end{table}
+
+\paragraph{Quantization and spatial SVD hold.} Static PTQ, QAT, spatial SVD 2\x{} and SVD 2\x{} + PTQ show no
+significant change of macro F1 on test. \textbf{The final model keeps macro F1 (71.4 vs 72.4, not significant) and
+balanced accuracy (73.9, slightly above FP32)}, while being 10\x{} faster, 8\x{} smaller and using about 90\% less
+energy. As on validation it loses about 1.6 points of plain accuracy (significant for 2 of 3 seeds), and on test
+also 0.7 points of macro AUC (significant for all 3 seeds).
+
+\paragraph{The structured-pruning results do not hold.} Filter (10\%), whole-block (2 blocks) and
+residual-branch (2 branches) pruning, all without loss on validation, lose 4.0--4.6 points of macro F1 on test. The
+FP32 control, which only adds the same 10 epochs of fine-tuning, also drops from +1.2 to $-$2.4 points: part of the gap
+comes from selecting the epoch on validation, which overfits it. Spatial SVD was fine-tuned and selected the same way
+and still holds, so removing filters or blocks seems to leave the model more fragile than factorizing its
+convolutions; with 3 seeds this is an observation, not a proven cause.
+
+\paragraph{Unstructured pruning} stays at the FP32 level on test (72.6), but still without any speed gain.
+
+% =====================================================================================================
+\section{Tucker-2}
+\label{sec:tucker}
+
+Tucker-2 was added after the main test evaluation so that every low-rank method is measured the same way. Its settings
+(targets, seeds, epoch selection, PTQ recipe) were written down before any Tucker-2 model was run on test. It uses the
+same calibration images, rank selection, BatchNorm re-estimation and fine-tuning as spatial SVD; only the
+factorization differs.
+
+\begin{itemize}
+\item \textbf{FP32, 2\x:} faster than spatial SVD at 1 thread (1.56\x{} vs 1.41\x{} in the same session) but slower
+at 4 threads (three thin layers in a row). It looked better on validation (71.8 vs 71.0) but \textbf{is lower on test
+(70.0 vs 72.2)}, with a wide seed spread (67.9--71.6).
+\item \textbf{FP32, 3\x: the best low-rank result at high compression}: 72.5 / 70.2 (validation / test) against
+67.1 / 62.7 for spatial SVD 3\x, with 3.07\,M parameters and 1.85\x{} faster at 1 thread (one seed only).
+\item \textbf{INT8 breaks Tucker-2}: static PTQ costs about 26 points of macro F1 on every seed, against about 1 for
+spatial SVD. Each Tucker chain has two intermediate activations without BatchNorm to bound their range, each rounded
+to 8 bits (likely cause, not tested further). Tucker-2 + INT8 is also slower than SVD + INT8 (5.46 vs 5.01\,ms), so
+even a QAT that recovered the accuracy would not beat the final model on this CPU.
+\end{itemize}
+
+% =====================================================================================================
+\section{Overall comparison and final model}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/tradeoff_test.pdf}
+\caption{Trade-off on the held-out test split: macro F1 against CPU speed-up at 1 thread, chosen setting of every
+method (seed means). Star: final model. Tucker-2 2\x{} + PTQ (46.6) is drawn on the bottom edge.}
+\label{fig:tradeoff}
+\end{figure}
+
+Figure~\ref{fig:tradeoff} summarizes the project. On this CPU:
+\begin{itemize}
+\item \textbf{INT8 quantization is by far the most effective single technique}: 7.5\x{} faster and 4\x{} smaller at
+the FP32 macro F1, and static PTQ needs no training.
+\item \textbf{Pruning gives little speed}: unstructured pruning none (dense kernels), filter and block pruning
+1.07--1.27\x{} at their no-loss settings, and these did not hold on test.
+\item \textbf{Low rank is the best FP32 method}: spatial SVD 2\x{} is 1.4\x{} faster and 2.1\x{} smaller without
+loss; Tucker-2 is better at 3\x{} in FP32.
+\item \textbf{Low rank and quantization combine}: SVD 2\x{} + static PTQ is the final model.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Final model against the baseline (test split for performance; CPU measurements at 1 thread unless stated).}
+\label{tab:final}
+\small
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lccc}
+\toprule
+ & FP32 baseline & SVD 2\x{} + static PTQ (3 seeds) & Change \\
+\midrule
+Macro F1 (\%) & 72.42 & 71.39 & $-$1.0 (n.s.) \\
+Balanced accuracy (\%) & 73.38 & 73.90 & +0.5 (n.s.) \\
+Accuracy (\%) & 81.76 & 80.18 & $-$1.6 (2/3 seeds sig.) \\
+Latency, 1 thread & 50.9\,ms & 5.05\,ms & 10.1\x{} faster \\
+Latency, 4 threads & 14.9\,ms & 1.88\,ms & 7.9\x{} faster \\
+File size & 44.8\,MB & 5.6\,MB & 8\x{} smaller \\
+Parameters & 11.18\,M & 5.35\,M & $-$52\% \\
+Peak memory & 78\,MB & 47\,MB & $-$40\% \\
+Energy per 1{,}000 images (estimate) & 3.33\,Wh & 0.32\,Wh & $-$90\% \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+% =====================================================================================================
+\section{Limitations}
+
+\begin{itemize}
+\item \textbf{One machine, one CPU.} Speed-ups are specific to this Xeon with VNNI INT8 instructions and PyTorch's
+x86 backend; on another CPU or with sparse kernels the ranking could change (unstructured pruning in particular).
+\item \textbf{Energy is estimated}, not measured: without a power counter CodeCarbon assumes a power per thread, so
+energy follows run time.
+\item \textbf{Seeds.} The chosen setting of every method has 3 seeds, but several other settings have one (spatial SVD
+1.25, 1.5 and 3\x, Tucker-2 3\x, filter 20--40\%, unstructured 30, 50 and 90\%). A single run varies by
+$\pm$1--2 points.
+\item \textbf{Epoch selection on validation} overfits it slightly, as the drop of the control on test shows; a fixed
+number of epochs or a separate selection split would give more reliable fine-tuning results.
+\item \textbf{Fixed fine-tuning length.} 10 epochs for every method, not tuned; several heavily pruned models were
+still improving at epoch 10, so their losses may be overestimated.
+\item \textbf{Tucker-2 was evaluated after the test split had been used} for the other methods. Its settings were
+frozen on validation first, but it is reported as an additional experiment.
+\item \textbf{Dataset.} One dataset, split by lesion (HAM10000 has no patient identifier), and a test split of
+1{,}502 images: differences of about 2 points of macro F1 are within the noise of a single model.
+\end{itemize}
+
+% =====================================================================================================
+\section{Conclusion and next steps}
+
+Nine compression methods and their combinations were applied to the same ResNet-18 and evaluated with one protocol on
+validation and on a held-out test split. For CPU inference, INT8 quantization brings most of the gain, low-rank
+factorization adds to it, and pruning brings little. The final model, \textbf{spatial SVD 2\x{} + static INT8
+quantization}, is 10\x{} faster, 8\x{} smaller and uses about 90\% less energy than the baseline, with no significant
+change of macro F1 or balanced accuracy on the test split, at the cost of 1--2 points of plain accuracy and 0.7 points
+of AUC.
+
+Possible next steps:
+\begin{itemize}
+\item a fine-tuning protocol without epoch selection on validation, to settle whether structured pruning really loses
+accuracy;
+\item more seeds for Tucker-2 3\x{} (its best result has one seed), and QAT or mixed precision for Tucker-2, keeping
+its intermediate activations in higher precision;
+\item measuring energy with a real power meter, and timing on a smaller CPU (edge device);
+\item combining whole-block pruning with INT8.
+\end{itemize}
+
+All code, results and plots are in the project repository; every number of this report comes from its result files.
+
+% =====================================================================================================
+\clearpage
+\appendix
+\section{Full result tables}
+\sloppy
+
+The tables below are generated from the result files by \texttt{evaluation/tables/make\_comparison\_table.py}. They
+list every setting of every method: training set-up (Table~\ref{tab:setup}), model variants
+(Table~\ref{tab:variants}), every model on validation and test side by side (Table~\ref{tab:val-test}), all
+metrics on validation (Table~\ref{tab:compression-comparison}), pruning before and after fine-tuning
+(Table~\ref{tab:before-after}) and the seed spread (Table~\ref{tab:seed-robustness}). The same tables on the test
+split are in \texttt{evaluation/tables/comparison\_table\_test.pdf}.
+
+\begingroup
+% the generated tables were laid out for a 10pt document: same font sizes here
+\renewcommand\small{\fontsize{9}{11}\selectfont}\renewcommand\footnotesize{\fontsize{8}{9.5}\selectfont}\renewcommand\scriptsize{\fontsize{7}{8}\selectfont}
+\input{../evaluation/tables/comparison_table.tex}
+\endgroup
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=0.85\textheight]{../quantization/ptq/weight_only/results/bitwidth_sweep/bitwidth_sweep.png}
+\caption{Weight-only quantization with 32 down to 2 bits (validation): performance holds down to 7 bits and
+collapses at 4.}
+\label{fig:bits}
+\end{figure}
+
+\end{document}

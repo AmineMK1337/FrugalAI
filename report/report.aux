@@ -1,0 +1,81 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyperFirstAtBeginDocument{\AtBeginDocument}
+\HyperFirstAtBeginDocument{\ifx\hyper@anchor\@undefined
+\global\let\oldnewlabel\newlabel
+\gdef\newlabel#1#2{\newlabelxx{#1}#2}
+\gdef\newlabelxx#1#2#3#4#5#6{\oldnewlabel{#1}{{#2}{#3}}}
+\AtEndDocument{\ifx\hyper@anchor\@undefined
+\let\newlabel\oldnewlabel
+\fi}
+\fi}
+\global\let\hyper@last\relax 
+\gdef\HyperFirstAtBeginDocument#1{#1}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\providecommand \oddpage@label [2]{}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Goal}{3}{section.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {2}Data and baseline}{3}{section.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Dataset.}{3}{section*.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Split.}{3}{section*.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Baseline.}{3}{section*.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3}Evaluation protocol}{3}{section.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Use of the splits.}{4}{section*.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4}Methods}{4}{section.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Quantization (INT8)}{4}{subsection.4.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}Pruning (FP32)}{4}{subsection.4.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}Low-rank factorization (FP32)}{4}{subsection.4.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.4}Combinations}{5}{subsection.4.4}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces Spatial SVD: procedure, factorization of one convolution, ranks chosen per layer, and validation macro F1 through the process (seed 42).\relax }}{5}{figure.caption.6}\protected@file@percent }
+\providecommand*\caption@xref[2]{\@setref\relax\@undefined{#1}}
+\newlabel{fig:svd}{{1}{5}{Spatial SVD: procedure, factorization of one convolution, ranks chosen per layer, and validation macro F1 through the process (seed 42).\relax }{figure.caption.6}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Results on the validation split}{5}{section.5}\protected@file@percent }
+\newlabel{sec:val}{{5}{5}{Results on the validation split}{section.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}Quantization}{6}{subsection.5.1}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Quantization (validation). QAT: mean of 3 seeds. Speed-up against the FP32 model of the same session.\relax }}{6}{table.caption.7}\protected@file@percent }
+\newlabel{tab:quant}{{1}{6}{Quantization (validation). QAT: mean of 3 seeds. Speed-up against the FP32 model of the same session.\relax }{table.caption.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}Pruning}{6}{subsection.5.2}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Pruning (validation), after fine-tuning. 3 seeds where marked, otherwise seed 42. ``Sig.'': number of seeds whose change of macro F1 vs FP32 is significant. Control: 72.27 (3 seeds).\relax }}{6}{table.caption.8}\protected@file@percent }
+\newlabel{tab:prune}{{2}{6}{Pruning (validation), after fine-tuning. 3 seeds where marked, otherwise seed 42. ``Sig.'': number of seeds whose change of macro F1 vs FP32 is significant. Control: 72.27 (3 seeds).\relax }{table.caption.8}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Low-rank factorization (validation), after fine-tuning. 2$\times $: mean of 3 seeds; other targets seed 42. Spatial SVD and Tucker-2 were timed in different sessions; speed-ups are against the FP32 model of each session.\relax }}{7}{table.caption.9}\protected@file@percent }
+\newlabel{tab:lowrank}{{3}{7}{Low-rank factorization (validation), after fine-tuning. 2\x : mean of 3 seeds; other targets seed 42. Spatial SVD and Tucker-2 were timed in different sessions; speed-ups are against the FP32 model of each session.\relax }{table.caption.9}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}Low-rank factorization}{7}{subsection.5.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.4}Combining low rank and INT8}{7}{subsection.5.4}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Spatial SVD 2$\times ${} combined with INT8 (validation, one timing session; SVD + INT8: mean of 3 seeds).\relax }}{7}{table.caption.10}\protected@file@percent }
+\newlabel{tab:combined}{{4}{7}{Spatial SVD 2\x {} combined with INT8 (validation, one timing session; SVD + INT8: mean of 3 seeds).\relax }{table.caption.10}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {6}Held-out test evaluation}{7}{section.6}\protected@file@percent }
+\newlabel{sec:test}{{6}{7}{Held-out test evaluation}{section.6}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Macro F1 on validation (open circles) and test (filled), chosen setting of every method. Dashed line: FP32 on test. Seed means where several seeds exist.\relax }}{8}{figure.caption.11}\protected@file@percent }
+\newlabel{fig:valtest}{{2}{8}{Macro F1 on validation (open circles) and test (filled), chosen setting of every method. Dashed line: FP32 on test. Seed means where several seeds exist.\relax }{figure.caption.11}{}}
+\@writefile{toc}{\contentsline {paragraph}{Quantization and spatial SVD hold.}{8}{section*.13}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{The structured-pruning results do not hold.}{8}{section*.14}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Unstructured pruning}{8}{section*.15}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {7}Tucker-2}{8}{section.7}\protected@file@percent }
+\newlabel{sec:tucker}{{7}{8}{Tucker-2}{section.7}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Test split (1{,}502 images), chosen setting of every method. In brackets: change vs FP32 in points, and the number of seeds whose change is significant (none if not given).\relax }}{9}{table.caption.12}\protected@file@percent }
+\newlabel{tab:test}{{5}{9}{Test split (1{,}502 images), chosen setting of every method. In brackets: change vs FP32 in points, and the number of seeds whose change is significant (none if not given).\relax }{table.caption.12}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {8}Overall comparison and final model}{9}{section.8}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {9}Limitations}{9}{section.9}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Trade-off on the held-out test split: macro F1 against CPU speed-up at 1 thread, chosen setting of every method (seed means). Star: final model. Tucker-2 2$\times ${} + PTQ (46.6) is drawn on the bottom edge.\relax }}{10}{figure.caption.16}\protected@file@percent }
+\newlabel{fig:tradeoff}{{3}{10}{Trade-off on the held-out test split: macro F1 against CPU speed-up at 1 thread, chosen setting of every method (seed means). Star: final model. Tucker-2 2\x {} + PTQ (46.6) is drawn on the bottom edge.\relax }{figure.caption.16}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces Final model against the baseline (test split for performance; CPU measurements at 1 thread unless stated).\relax }}{10}{table.caption.17}\protected@file@percent }
+\newlabel{tab:final}{{6}{10}{Final model against the baseline (test split for performance; CPU measurements at 1 thread unless stated).\relax }{table.caption.17}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {10}Conclusion and next steps}{11}{section.10}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {A}Full result tables}{12}{appendix.A}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces Training and fine-tuning set-up. \emph  {Fine-tuning} is the recipe applied after pruning; the \emph  {control} uses exactly the same recipe without pruning (Table\nobreakspace  {}\ref {tab:variants}). Static PTQ and weight-only PTQ need no training.\relax }}{12}{table.caption.18}\protected@file@percent }
+\newlabel{tab:setup}{{7}{12}{Training and fine-tuning set-up. \emph {Fine-tuning} is the recipe applied after pruning; the \emph {control} uses exactly the same recipe without pruning (Table~\ref {tab:variants}). Static PTQ and weight-only PTQ need no training.\relax }{table.caption.18}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces What each model in the result tables is. \emph  {Retrained}: epochs of training after compression (recipe in Table\nobreakspace  {}\ref {tab:setup}).\relax }}{13}{table.caption.19}\protected@file@percent }
+\newlabel{tab:variants}{{8}{13}{What each model in the result tables is. \emph {Retrained}: epochs of training after compression (recipe in Table~\ref {tab:setup}).\relax }{table.caption.19}{}}
+\newlabel{RF1}{14}
+\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \%. $^{\ast }$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same direction). $^{\dagger }$: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, $\Delta $Energy: CPU, independent of the images. $^{d}$: Tucker-2, run after the test evaluation of the other models with its settings fixed on validation beforehand; it does not replace the final model.\relax }}{14}{table.caption.20}\protected@file@percent }
+\newlabel{tab:val-test}{{9}{14}{Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \%. $^{\ast }$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same direction). $^{\dagger }$: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, $\Delta $Energy: CPU, independent of the images. $^{d}$: Tucker-2, run after the test evaluation of the other models with its settings fixed on validation beforehand; it does not replace the final model.\relax }{table.caption.20}{}}
+\newlabel{RF2}{15}
+\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces Baseline vs.\ quantization vs.\ pruning vs.\ low-rank factorization (pruned and factorized models after fine-tuning). ResNet-18 on HAM10000, validation split ($n=1{,}532$); every model is evaluated the same way: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript. Each model is described in Table\nobreakspace  {}\ref {tab:variants}; the \emph  {control} is the baseline fine-tuned for 10 more epochs without compression. $\uparrow $/$\downarrow $: higher/lower is better. \textbf  {Bold}: best compressed model in the column. $^{\ast }$: significant change vs.\ the baseline, up or down (paired bootstrap, $p<0.05$). $^{\dagger }$: mean of 3 runs (seeds 42, 1, 2; static PTQ: 3 calibration sets); other rows: seed 42.\relax }}{15}{table.caption.21}\protected@file@percent }
+\newlabel{tab:compression-comparison}{{10}{15}{Baseline vs.\ quantization vs.\ pruning vs.\ low-rank factorization (pruned and factorized models after fine-tuning). ResNet-18 on HAM10000, validation split ($n=1{,}532$); every model is evaluated the same way: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript. Each model is described in Table~\ref {tab:variants}; the \emph {control} is the baseline fine-tuned for 10 more epochs without compression. $\uparrow $/$\downarrow $: higher/lower is better. \textbf {Bold}: best compressed model in the column. $^{\ast }$: significant change vs.\ the baseline, up or down (paired bootstrap, $p<0.05$). $^{\dagger }$: mean of 3 runs (seeds 42, 1, 2; static PTQ: 3 calibration sets); other rows: seed 42.\relax }{table.caption.21}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {11}{\ignorespaces Pruning before and after fine-tuning (validation split, \%). Efficiency does not change with fine-tuning (same architecture), see Table\nobreakspace  {}\ref {tab:compression-comparison}. Last column: macro F1 minus the FP32 baseline, in points. $^{\dagger }$: mean of 3 fine-tuning seeds (42, 1, 2); pruning itself is deterministic, so the \emph  {not fine-tuned} rows are the same for every seed.\relax }}{16}{table.caption.23}\protected@file@percent }
+\newlabel{tab:before-after}{{11}{16}{Pruning before and after fine-tuning (validation split, \%). Efficiency does not change with fine-tuning (same architecture), see Table~\ref {tab:compression-comparison}. Last column: macro F1 minus the FP32 baseline, in points. $^{\dagger }$: mean of 3 fine-tuning seeds (42, 1, 2); pruning itself is deterministic, so the \emph {not fine-tuned} rows are the same for every seed.\relax }{table.caption.23}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Weight-only quantization with 32 down to 2 bits (validation): performance holds down to 7 bits and collapses at 4.\relax }}{17}{figure.caption.26}\protected@file@percent }
+\newlabel{fig:bits}{{4}{17}{Weight-only quantization with 32 down to 2 bits (validation): performance holds down to 7 bits and collapses at 4.\relax }{figure.caption.26}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces How much the results move with the random seed (seeds 42, 1, 2), validation split: mean\,$\pm $\,standard deviation, in \%. For static PTQ the seed picks the 1{,}000 calibration images; otherwise it sets fine-tuning. Last column: each pruned model minus the control trained with the same seed, i.e.\ the effect of pruning alone.\relax }}{18}{table.caption.25}\protected@file@percent }
+\newlabel{tab:seed-robustness}{{12}{18}{How much the results move with the random seed (seeds 42, 1, 2), validation split: mean\,$\pm $\,standard deviation, in \%. For static PTQ the seed picks the 1{,}000 calibration images; otherwise it sets fine-tuning. Last column: each pruned model minus the control trained with the same seed, i.e.\ the effect of pruning alone.\relax }{table.caption.25}{}}
+\gdef \@abspage@last{18}
