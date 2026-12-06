@@ -482,6 +482,29 @@ Before implementing a second low-rank method, its possible speed was measured: T
 
 Tucker-2 is a little faster on 1 thread (about 4% at 2×, 10% at 3×; its rounded ranks even give it slightly more MACs: 1.47/1.95/2.89×) and clearly slower on 4 threads (three thin layers in a row use the threads poorly). At equal MACs the gain is too small to justify training it; the only case worth an accuracy test is 3× (1.87× on 1 thread, where spatial SVD 3× lost 3.9 points).
 
+### Tucker-2 with real weights: accuracy probe, fine-tuning and INT8 (seed 42, validation only)
+
+Done after the test-set evaluation (section 15), as an additional experiment; every number here is on the validation split, and the final model (SVD 2× + INT8 PTQ) is not replaced by it.
+
+**Method:** the same 16 block convs, the same 2,000 calibration images, the same greedy per-layer rank selection, BatchNorm recalibration and fine-tuning recipe as spatial SVD; only the factorization changes. Tucker-2 is fitted from data, the counterpart of the whitened SVD + refit: input 1×1 factor from a whitened SVD of the input-channel unfolding, output 1×1 factor from the top eigenvectors of the output second moment, then a least-squares refit of the output 1×1 conv on the real outputs. Ranks R1 = ρC, R2 = ρN (multiples of 8). Achieved 2.03× and 3.01× fewer MACs in the block convs; at 2×, 14 of 16 convs factorized, 4.78 M parameters (SVD 2×: 5.35 M). Code: [compress_tucker2.py](low_rank/tucker2/compress_tucker2.py), [time_probe.py](low_rank/tucker2/time_probe.py), [finetune_tucker2.py](low_rank/tucker2/finetune_tucker2.py), [ptq_tucker2.py](low_rank/tucker2/ptq_tucker2.py); results: [results/probe/](low_rank/tucker2/results/probe/) and [results/tucker200_seed42/check.md](low_rank/tucker2/results/tucker200_seed42/check.md).
+
+**1. Probe (no fine-tuning), macro F1:** Tucker-2 vs spatial SVD, BN recalibrated: 65.71 vs 67.25 (2×), 64.93 vs 65.24 (3×); about equal. CPU speed of the real models (FP32): Tucker-2 2× 32.7 ms (1.57×) vs SVD 2× 37.2 ms (1.38×) on 1 thread, but 14.2 ms (1.08×) vs 13.4 ms (1.15×) on 4 threads. The per-layer ranks put the compression where the time is, so Tucker-2 gains more on 1 thread than in the uniform-rank speed check above.
+
+**2. Fine-tuning and INT8 static PTQ at 2×** (the recipe of section 14: same 1,000 calibration images, seed 42; same timing protocol):
+
+| Model | Macro F1 | Bal. acc. | 1 thread | Speed-up | 4 threads | Speed-up |
+|---|---|---|---|---|---|---|
+| FP32 baseline | 71.04 | 71.50 | 51.0 ms | 1.00× | 14.8 ms | 1.00× |
+| SVD 2×, fine-tuned (FP32) | 70.63 | 70.22 | | | | |
+| Tucker-2 2×, fine-tuned (FP32) | 71.78 | 73.54 | | | | |
+| **SVD 2× + INT8 PTQ** | **70.59** | 71.68 | **5.03 ms** | **10.14×** | **1.87 ms** | **7.91×** |
+| Tucker-2 2× + INT8 PTQ | 46.27 | 56.03 | 5.47 ms | 9.33× | 2.21 ms | 6.68× |
+
+- **In FP32, Tucker-2 is as accurate as spatial SVD** after fine-tuning (71.78 vs 70.63, one seed: within the ±1–2 point run-to-run spread) and faster on 1 thread.
+- **It does not survive INT8 PTQ:** −25.5 macro-F1 points, where SVD 2× loses 0.04. Each Tucker chain adds two intermediate activations (after the input 1×1 and after the core 3×3) with no BatchNorm to bound them, each quantized to 8 bits; a likely cause, not tested further.
+- **At INT8 it is also slower** than SVD 2× + INT8 (5.47 vs 5.03 ms on 1 thread, 2.21 vs 1.87 ms on 4 threads): the extra small 1×1 layers cost more than they save once the convs are INT8.
+- **Stopped here** (rule set before the run: continue to seeds 1 and 2 only if Tucker-2 matched SVD 2× in F1 **and** Tucker-2 + INT8 was faster than 5.05 ms). QAT might recover the accuracy, but not the speed, so Tucker-2 cannot beat the final model on this CPU. The test split was not used.
+
 ## 14. Combining: spatial SVD 2× + INT8 (static PTQ and QAT)
 
 The two kinds of compression act on different things: spatial SVD reduces the **number** of operations (half the MACs and parameters), INT8 the **cost** of each one (8-bit weights and activations, integer kernels). The three fine-tuned SVD 2× models (seeds 42, 1, 2) were quantized in two ways, each with **exactly the recipe of section 6**:
@@ -554,7 +577,7 @@ In brackets: change vs FP32 in points, and the number of seeds whose change is s
 
 - Done: final evaluation on the held-out test set (section 15).
 - Fine-tuning protocol for pruning: the test drop of the control shows that selecting the epoch on validation overfits it. A fixed number of epochs (or a separate selection split) would give more reliable pruning results.
-- Tucker-2 at 3× only if needed: an accuracy probe (factorize, recalibrate BatchNorm, no fine-tuning) before any training (section 13).
+- Done: Tucker-2 (section 13). As accurate as spatial SVD in FP32, but it loses 25 points with INT8 PTQ and is slower than SVD 2× + INT8; not pursued.
 - Seeds 1 and 2 for filter pruning 20%, the only borderline setting with a single seed (2 training runs + 1 CPU evaluation, under 1 hour).
 - Longer fine-tuning (e.g. 30 epochs) for the borderline pruning settings (3 blocks, 20% filters), to check whether their loss is due to too short a fine-tuning.
 - Combine pruning and quantization: 2 blocks removed (or 3, if longer fine-tuning recovers it) + INT8 static PTQ / QAT, to compare with SVD 2× + INT8.
@@ -586,6 +609,15 @@ CUDA_VISIBLE_DEVICES="" python evaluation/evaluate.py --models fp32 ptq_static q
     svd200_seed1_ptq svd200_seed2_ptq svd200_seed42_qat svd200_seed1_qat svd200_seed2_qat \
     --results-dir low_rank/spatial_svd/results/evaluation_int8   # about 70 min
 CUDA_VISIBLE_DEVICES="" python low_rank/tucker2/speed_check.py   # about 15 min
+```
+
+**Tucker-2 with real weights (section 13)**, validation only:
+
+```bash
+python low_rank/tucker2/compress_tucker2.py --targets 2 3                     # probe: factorize + BN recalibration
+CUDA_VISIBLE_DEVICES="" python low_rank/tucker2/time_probe.py                 # CPU speed of the probe models
+python low_rank/tucker2/finetune_tucker2.py --target 2 --seed 42              # fine-tuning (about 4 min on GPU)
+python low_rank/tucker2/ptq_tucker2.py --target 2 --seed 42                   # INT8 PTQ + timing vs SVD 2x + PTQ
 ```
 
 **Final test-set evaluation (section 15).** Each validation session is repeated with `--split test` into a sibling `*_test` folder (model lists: [evaluation/test_protocol.md](evaluation/test_protocol.md)). For example:
