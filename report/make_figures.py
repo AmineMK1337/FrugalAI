@@ -141,7 +141,7 @@ def main():
     ax.axvline(fp32["f1_test"], color=MUTED, lw=1, ls="--", zorder=0)
     ax.set_xlabel("Macro F1 (%)")
     ax.scatter([], [], color="white", edgecolor=INK, s=34, label="validation (used for every choice)")
-    ax.scatter([], [], color=INK, s=34, label="test (held out, evaluated once)")
+    ax.scatter([], [], color=INK, s=34, label="test (held out, scored after freezing)")
     ax.legend(loc="upper left", fontsize=8)
     ax.grid(axis="y", visible=False)
     fig.tight_layout()

@@ -62,3 +62,35 @@ section 13) and is frozen.
 | # | Validation session | Test session | Models |
 |---|---|---|---|
 | 12 | low_rank/tucker2/results/evaluation | …/evaluation_test | fp32, svd200_seed42, svd200_seed42_ptq (same-session references), tucker200_seed42_recal, tucker200_seed{42,1,2}, tucker300_seed42_recal, tucker300_seed42, tucker200_seed{42,1,2}_ptq |
+
+## Addendum, 2026-12-06: pruning x quantization (added after the final evaluation above)
+
+Every pruning setting with seed 42 (unstructured 30/50/70/90%, filter 10/20/30/40%, whole-block 1-5, residual-branch
+5-8; branches 1-4 are the models of blocks 1-4) combined with each quantization method, with the recipes used on the
+baseline: weight-only INT8 per-channel, static PTQ (calibration seed 42, the 1,000 images of ptq_static) and QAT (10
+epochs, final model; unstructured: zero mask kept). Script: pruning/quantized/quantize_pruned.py. Seed 42 only, by
+choice. Written **before any of these models was run on the test split**; nothing is re-tuned after seeing test.
+They do not replace the final model.
+
+| # | Validation session | Test session | Models |
+|---|---|---|---|
+| 13 | pruning/quantized/results/evaluation_unstructured | …_test | fp32, ptq_static, sparse{30,50,70,90}_seed42_{wo,ptq,qat} |
+| 14 | pruning/quantized/results/evaluation_filter | …_test | fp32, ptq_static, pruned{10,20,30,40}_seed42_{wo,ptq,qat} |
+| 15 | pruning/quantized/results/evaluation_blocks | …_test | fp32, ptq_static, blocks{1..5}_seed42_{wo,ptq,qat} |
+| 16 | pruning/quantized/results/evaluation_branches | …_test | fp32, ptq_static, branches{5..8}_seed42_{wo,ptq,qat} |
+
+## Test-split usage (log)
+
+The test split was loaded in three rounds. In each, every model had been frozen on validation before its own run,
+and nothing was re-tuned or re-selected afterwards. Each model was scored on test once, except the finalists, whose
+speed and energy were re-measured on test images (same frozen models; the scores were unchanged).
+
+| Round | Date | Sessions | What it was |
+|---|---|---|---|
+| 1 | 2026-12-05 | 1–11 + finalists re-timing | the final evaluation planned above |
+| 2 | 2026-12-06 | 12 | Tucker-2, added after round 1 |
+| 3 | 2026-12-06 | 13–16 | pruning × INT8 (seed 42), added after rounds 1–2 |
+
+Rounds 2 and 3 were decided after the test results of round 1 had been seen. Their settings were chosen on validation
+only, but the decision to run these extra experiments was not blind to test. They are reported as additional
+measurements and do not change the final model chosen before round 1.

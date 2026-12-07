@@ -52,6 +52,15 @@ def add_style(model):
     """Styles for pruning runs: pruned<ratio>_seed<s>, control_seed<s>, sparse<pct>_seed<s>, blocks<k>_seed<s>."""
     if model in STYLE:
         return
+    if model.startswith(("sparse", "pruned", "blocks", "branches")) and model.endswith(("_wo", "_ptq", "_qat")):
+        base, method = model.rsplit("_", 1)  # pruned model + INT8: its pruning colour, the hatch of the quantization
+        add_style(base)
+        name = {"wo": "weight-only INT8", "ptq": "INT8 static PTQ", "qat": "INT8 QAT"}[method]
+        short = {"wo": "W-only", "ptq": "PTQ", "qat": "QAT"}[method]
+        STYLE[model] = dict(STYLE[base], label=STYLE[base]["label"].replace(" (seed", f" + {name} (seed"),
+                            short=STYLE[base]["short"] + f"\n+ {short}",
+                            hatch={"wo": "oo", "ptq": "xx", "qat": "..."}[method])
+        return
     seed = model.rsplit("_seed", 1)[-1]
     if model.startswith("control"):
         STYLE[model] = dict(label=f"FP32 control (fine-tuned, seed {seed})", short=f"FP32\ncontrol s{seed}",

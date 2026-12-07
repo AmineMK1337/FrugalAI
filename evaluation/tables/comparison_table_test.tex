@@ -41,8 +41,8 @@ GPU time & 17.9 min & $\approx$3.3 min per run & 5.0 min \\
 \centering
 \caption{What each model in the result tables is. \emph{Retrained}: epochs of training after compression (recipe in Table~\ref{tab:setup}).}
 \label{tab:variants}
-\small
-\renewcommand{\arraystretch}{1.18}
+\footnotesize
+\renewcommand{\arraystretch}{1.1}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{4.1cm}L>{\centering\arraybackslash}p{1.45cm}@{}}
 \toprule
 \textbf{Model} & \textbf{What changes} & \textbf{Settings} & \makecell{\textbf{Re-}\\\textbf{trained}} \\
@@ -62,6 +62,7 @@ Spatial SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3
 Tucker-2 (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $1{\times}1$ conv to $R_1$ channels, a $3{\times}3$ conv to $R_2$ channels and a $1{\times}1$ conv back. & Same calibration images, rank selection (2/3$\times$ fewer MACs), BatchNorm re-estimation and fine-tuning as spatial SVD; factors fitted on real inputs/outputs (whitened SVD of the input side, output eigenvectors, least-squares refit). Run after the test evaluation of the other models. & 10 ep. \\
 Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then quantized to W8A8. & Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT above, starting from the PTQ ranges. & PTQ: no; QAT: 10 ep. \\
 Tucker-2 2$\times$ + INT8 & The fine-tuned Tucker-2 2$\times$ model, then static PTQ (W8A8). & Same recipe and calibration images as SVD 2$\times$ + static PTQ, no training. & No \\
+Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then weight-only INT8, static PTQ or QAT. & Exactly the recipes above (same calibration images); a removed downsampling branch is fused into one Conv-ReLU. Unstructured: zeros kept in INT8 (and during QAT). Table~\ref{tab:pruned-int8}. & PTQ: no; QAT: 10 ep. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -69,12 +70,12 @@ Tucker-2 2$\times$ + INT8 & The fine-tuned Tucker-2 2$\times$ model, then static
 % ---------------------------------------------------------------- Table: validation vs test
 \begin{sidewaystable}
 \centering
-\caption{Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \%. $^{\ast}$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same direction). $^{\dagger}$: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, $\Delta$Energy: CPU, independent of the images. $^{d}$: Tucker-2, run after the test evaluation of the other models with its settings fixed on validation beforehand; it does not replace the final model.}
+\caption{Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test split (T, $n=1{,}502$, scored after the choices were frozen), in \%. Part 1 of 2: quantization and pruning. $^{\ast}$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same direction). $^{\dagger}$: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, $\Delta$Energy: CPU, independent of the images. $^{a}$--$^{c}$: notes of Table~\ref{tab:compression-comparison}.}
 \label{tab:val-test}
-\scriptsize
-\setlength{\tabcolsep}{2.0pt}
-\renewcommand{\arraystretch}{1.1}
-\begin{tabular}{l cc cc cc cc cc ccc}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{@{}l cc cc cc cc cc ccc@{}}
 \toprule
  & \multicolumn{2}{c}{\makecell{Acc.\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{Bal.\\Acc.\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{F1\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{AUC\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{Mel.\\Rec.\,$\uparrow$}} &  &  &  \\
 \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9} \cmidrule(lr){10-11}
@@ -83,137 +84,459 @@ Tucker-2 2$\times$ + INT8 & The fine-tuned Tucker-2 2$\times$ model, then static
 \rowcolor{gray!12} FP32 baseline (ResNet-18) & 82.2 & 81.8 & 71.5 & 73.4 & 71.0 & 72.4 & 96.3 & 96.3 & 66.5 & 64.7 & 1.00 & 44.8 & 0 \\
 \quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 82.4 & 80.8 & 73.0 & 72.7 & 72.3 & 70.0 & 96.0 & 96.0 & 70.5 & 62.1 & 1.00 & 44.8 & $-$2 \\
 \addlinespace[2pt]
-\multicolumn{14}{l}{\textit{Quantization (INT8)}} \\
+\multicolumn{14}{@{}l}{\textit{Quantization (INT8)}} \\
 \quad Weight-only PTQ, per-tensor$^{a}$ & 81.3 & 81.6 & 71.1 & 74.4 & 70.2 & 72.9 & 96.0$^{\ast}$ & 96.1$^{\ast}$ & 69.4 & 70.7$^{\ast}$ & 0.99 & 11.3 & 0 \\
 \quad Weight-only PTQ, per-channel$^{a}$ & 82.7 & 82.0 & 70.6 & 72.3 & 71.0 & 72.6 & 96.4$^{\ast}$ & 96.3 & 64.7 & 62.9 & 1.00 & 11.3 & $-$2 \\
 \quad Static PTQ (W8A8)$^{\dagger}$ & 82.1 & 82.0 & 71.4 & 73.4 & 70.7 & 72.6 & 96.4 & 96.3 & 66.3 & 64.1 & 7.47 & 11.3 & $-$87 \\
 \quad QAT (W8A8)$^{\dagger}$ & 82.7 & 81.7 & 70.9 & 72.3 & 71.4 & 71.9 & 96.5 & 96.2 & 73.0 & 66.7 & 7.52 & 11.3 & $-$87 \\
 \addlinespace[2pt]
-\multicolumn{14}{l}{\textit{Unstructured pruning (weights zeroed)$^{b}$, after fine-tuning}} \\
+\multicolumn{14}{@{}l}{\textit{Unstructured pruning (weights zeroed)$^{b}$, after fine-tuning}} \\
 \quad 30\% of weights zeroed & 82.8 & 81.6 & 72.6 & 72.4 & 72.4 & 70.4 & 96.2 & 96.3 & 69.9 & 62.9 & 1.00 & 44.8 & $-$2 \\
 \quad 50\% of weights zeroed & 82.0 & 80.4 & 74.9 & 73.4 & 72.8 & 69.4 & 96.0 & 96.0 & 63.6 & 53.9$^{\ast}$ & 1.00 & 44.8 & $-$4 \\
 \quad 70\% of weights zeroed$^{\dagger}$ & 83.5 & 82.1 & 73.9 & 74.5 & 74.0 & 72.6 & 96.1 & 95.8 & 69.4 & 64.3 & 1.00 & 44.8 & $-$2 \\
 \quad 90\% of weights zeroed & 79.6$^{\ast}$ & 77.2$^{\ast}$ & 75.9$^{\ast}$ & 70.8 & 71.0 & 64.8$^{\ast}$ & 95.5$^{\ast}$ & 95.1$^{\ast}$ & 75.7$^{\ast}$ & 65.9 & 1.00 & 44.8 & $-$3 \\
 \addlinespace[2pt]
-\multicolumn{14}{l}{\textit{Filter pruning (filters removed), after fine-tuning}} \\
+\multicolumn{14}{@{}l}{\textit{Filter pruning (filters removed), after fine-tuning}} \\
 \quad 10\% of filters removed$^{\dagger}$ & 82.1 & 79.9 & 70.9 & 70.4 & 70.4 & 68.3 & 96.2 & 95.5 & 72.1 & 64.1 & 1.07 & 36.3 & $-$6 \\
 \quad 20\% of filters removed & 79.0$^{\ast}$ & 78.0$^{\ast}$ & 68.7 & 70.6 & 67.3 & 66.7$^{\ast}$ & 95.6$^{\ast}$ & 95.6$^{\ast}$ & 72.3 & 65.3 & 1.18 & 28.8 & $-$15 \\
 \quad 30\% of filters removed & 76.7$^{\ast}$ & 73.1$^{\ast}$ & 67.0 & 68.3$^{\ast}$ & 63.2$^{\ast}$ & 62.1$^{\ast}$ & 94.5$^{\ast}$ & 94.4$^{\ast}$ & 73.4 & 65.3 & 1.38 & 22.2 & $-$31 \\
 \quad 40\% of filters removed & 73.2$^{\ast}$ & 70.4$^{\ast}$ & 66.9$^{\ast}$ & 68.9$^{\ast}$ & 60.7$^{\ast}$ & 60.7$^{\ast}$ & 92.8$^{\ast}$ & 93.7$^{\ast}$ & 61.8 & 59.9 & 1.60 & 16.4 & $-$37 \\
 \addlinespace[2pt]
-\multicolumn{14}{l}{\textit{Block pruning (residual blocks removed), after fine-tuning}} \\
+\multicolumn{14}{@{}l}{\textit{Block pruning (residual blocks removed), after fine-tuning}} \\
 \quad 1 block (\texttt{layer2.1})$^{\dagger}$ & 82.3 & 81.0 & 71.9 & 73.5 & 71.9 & 71.2 & 96.5 & 96.4 & 69.0 & 61.7 & 1.12 & 43.6 & $-$10 \\
 \quad 2 blocks (+\texttt{layer1.0})$^{\dagger}$ & 81.3 & 78.9$^{\ast}$ & 72.6 & 72.0 & 71.2 & 68.4 & 96.0 & 95.7 & 71.5 & 61.3 & 1.27 & 43.3 & $-$22 \\
 \quad 3 blocks (+\texttt{layer3.1})$^{\dagger}$ & 78.3$^{\ast}$ & 77.7$^{\ast}$ & 71.1 & 71.0 & 67.3 & 66.0$^{\ast}$ & 95.3$^{\ast}$ & 95.5$^{\ast}$ & 68.6 & 63.7 & 1.46 & 38.6 & $-$32 \\
 \quad 4 blocks (+\texttt{layer4.1})$^{\dagger}$ & 73.8$^{\ast}$ & 70.9$^{\ast}$ & 70.9 & 67.2$^{\ast}$ & 62.6$^{\ast}$ & 58.0$^{\ast}$ & 93.6$^{\ast}$ & 94.5$^{\ast}$ & 69.4 & 64.7 & 1.84 & 19.7 & $-$40 \\
 \quad 5 blocks (+\texttt{layer1.1})$^{\dagger}$ & 70.1$^{\ast}$ & 69.4$^{\ast}$ & 61.5$^{\ast}$ & 64.0$^{\ast}$ & 54.7$^{\ast}$ & 56.0$^{\ast}$ & 91.5$^{\ast}$ & 92.9$^{\ast}$ & 70.9 & 65.7 & 2.26 & 19.4 & $-$50 \\
 \addlinespace[2pt]
-\multicolumn{14}{l}{\textit{Residual-branch pruning (branch removed, shortcut kept), after fine-tuning$^{c}$}} \\
+\multicolumn{14}{@{}l}{\textit{Residual-branch pruning (branch removed, shortcut kept), after fine-tuning$^{c}$}} \\
 \quad 5 branches (+\texttt{layer4.0})$^{\dagger}$ & 64.3$^{\ast}$ & 62.4$^{\ast}$ & 60.3$^{\ast}$ & 61.5$^{\ast}$ & 49.8$^{\ast}$ & 49.9$^{\ast}$ & 89.4$^{\ast}$ & 91.2$^{\ast}$ & 72.4 & 64.1 & 2.06 & 5.5 & $-$48 \\
 \quad 6 branches (+\texttt{layer2.0})$^{\dagger}$ & 59.7$^{\ast}$ & 59.1$^{\ast}$ & 51.8$^{\ast}$ & 52.6$^{\ast}$ & 42.7$^{\ast}$ & 43.8$^{\ast}$ & 86.0$^{\ast}$ & 88.1$^{\ast}$ & 68.8 & 60.1 & 2.44 & 4.6 & $-$54 \\
 \quad 7 branches (+\texttt{layer1.1})$^{\dagger}$ & 56.1$^{\ast}$ & 57.0$^{\ast}$ & 47.3$^{\ast}$ & 51.8$^{\ast}$ & 37.6$^{\ast}$ & 40.9$^{\ast}$ & 84.5$^{\ast}$ & 87.2$^{\ast}$ & 68.0 & 59.3 & 3.25 & 4.3 & $-$64 \\
 \quad 8 branches (+\texttt{layer3.0})$^{\dagger}$ & 53.9$^{\ast}$ & 55.3$^{\ast}$ & 42.6$^{\ast}$ & 47.7$^{\ast}$ & 32.8$^{\ast}$ & 37.0$^{\ast}$ & 82.1$^{\ast}$ & 84.3$^{\ast}$ & 56.6 & 47.7$^{\ast}$ & 4.37 & 0.8 & $-$70 \\
+\bottomrule
+\end{tabular}
+\end{sidewaystable}
+
+\begin{sidewaystable}
+\centering
+\addtocounter{table}{-1}
+\caption{(continued) Part 2 of 2: low-rank factorization and combined methods; same columns and notation as part 1. $^{d}$: Tucker-2 and $^{e}$: pruning + INT8 (seed 42), run after the first test evaluation with their settings fixed on validation beforehand (evaluation/test\_protocol.md); they do not replace the final model.}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{@{}l cc cc cc cc cc ccc@{}}
+\toprule
+ & \multicolumn{2}{c}{\makecell{Acc.\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{Bal.\\Acc.\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{F1\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{AUC\,$\uparrow$}} & \multicolumn{2}{c}{\makecell{Mel.\\Rec.\,$\uparrow$}} &  &  &  \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9} \cmidrule(lr){10-11}
+\makecell[l]{\textbf{Model}} & V & T & V & T & V & T & V & T & V & T & \makecell{Speed-\\up 1T\\($\times$)} & \makecell{Size\\(MB)} & \makecell{$\Delta$\\Energy\\(\%)} \\
+\midrule
+\rowcolor{gray!12} FP32 baseline (ResNet-18) & 82.2 & 81.8 & 71.5 & 73.4 & 71.0 & 72.4 & 96.3 & 96.3 & 66.5 & 64.7 & 1.00 & 44.8 & 0 \\
+\quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 82.4 & 80.8 & 73.0 & 72.7 & 72.3 & 70.0 & 96.0 & 96.0 & 70.5 & 62.1 & 1.00 & 44.8 & $-$2 \\
 \addlinespace[2pt]
-\multicolumn{14}{l}{\textit{Low-rank factorization (spatial SVD of the block convs), after fine-tuning}} \\
+\multicolumn{14}{@{}l}{\textit{Low-rank factorization (spatial SVD of the block convs), after fine-tuning}} \\
 \quad 1.25$\times$ fewer MACs & 82.3 & 79.8$^{\ast}$ & 72.3 & 74.2 & 71.8 & 70.2 & 96.4 & 95.2$^{\ast}$ & 71.7$^{\ast}$ & 60.5 & 1.14 & 35.9 & $-$12 \\
 \quad 1.5$\times$ fewer MACs & 82.9 & 80.6 & 71.2 & 71.5 & 71.8 & 68.9$^{\ast}$ & 96.7 & 96.1 & 72.3$^{\ast}$ & 61.7 & 1.12 & 30.1 & $-$20 \\
 \quad 2$\times$ fewer MACs$^{\dagger}$ & 82.3 & 81.5 & 70.7 & 73.1 & 71.0 & 72.2 & 96.3 & 95.8 & 72.6 & 66.9 & 1.39 & 21.5 & $-$25 \\
 \quad 3$\times$ fewer MACs & 74.9$^{\ast}$ & 73.8$^{\ast}$ & 71.5 & 68.7$^{\ast}$ & 67.1 & 62.7$^{\ast}$ & 95.3$^{\ast}$ & 94.5$^{\ast}$ & 75.1$^{\ast}$ & 71.3$^{\ast}$ & 1.67 & 14.1 & $-$36 \\
 \addlinespace[2pt]
-\multicolumn{14}{l}{\textit{Low-rank factorization (Tucker-2 of the block convs), after fine-tuning$^{d}$}} \\
+\multicolumn{14}{@{}l}{\textit{Low-rank factorization (Tucker-2 of the block convs), after fine-tuning$^{d}$}} \\
 \quad 2$\times$ fewer MACs$^{\dagger}$ & 81.1 & 80.0 & 73.4 & 73.2 & 71.8 & 69.9 & 96.2 & 96.2 & 71.3 & 67.1 & 1.56 & 19.3 & $-$24 \\
 \quad 3$\times$ fewer MACs & 80.6 & 79.3$^{\ast}$ & 75.2 & 74.7 & 72.5 & 70.2 & 96.2 & 95.7$^{\ast}$ & 77.5$^{\ast}$ & 71.3$^{\ast}$ & 1.85 & 12.4 & $-$32 \\
 \addlinespace[2pt]
-\multicolumn{14}{l}{\textit{Combined: spatial SVD 2$\times$ + INT8 (W8A8)}} \\
+\multicolumn{14}{@{}l}{\textit{Combined: spatial SVD 2$\times$ + INT8 (W8A8)}} \\
 \quad + static PTQ$^{\dagger}$ & 80.7 & 80.2 & 71.2 & 73.9 & 70.3 & 71.4 & 96.2 & 95.6$^{\ast}$ & 70.3 & 65.3 & 10.07 & 5.6 & $-$90 \\
 \quad + QAT$^{\dagger}$ & 81.9 & 81.1 & 68.3 & 71.2 & 69.8 & 71.7 & 96.1 & 95.7$^{\ast}$ & 69.0 & 63.1 & 10.06 & 5.6 & $-$90 \\
 \addlinespace[2pt]
-\multicolumn{14}{l}{\textit{Combined: Tucker-2 2$\times$ + INT8 (W8A8)$^{d}$}} \\
+\multicolumn{14}{@{}l}{\textit{Combined: Tucker-2 2$\times$ + INT8 (W8A8)$^{d}$}} \\
 \quad + static PTQ$^{\dagger}$ & 54.2$^{\ast}$ & 53.5$^{\ast}$ & 53.5$^{\ast}$ & 54.9$^{\ast}$ & 44.0$^{\ast}$ & 46.6$^{\ast}$ & 87.7$^{\ast}$ & 87.8$^{\ast}$ & 57.0 & 49.3 & 9.27 & 5.0 & $-$90 \\
+\addlinespace[2pt]
+\multicolumn{14}{@{}l}{\textit{Combined: pruning (chosen setting, seed 42) + INT8 (W8A8)$^{e}$}} \\
+\quad 70\% zeroed + static PTQ & 82.0 & 80.8 & 76.2$^{\ast}$ & 72.8 & 74.9$^{\ast}$ & 71.2 & 96.5 & 96.2 & 71.1 & 65.9 & 7.52 & 11.3 & $-$87 \\
+\quad 70\% zeroed + QAT & 82.6 & 80.8 & 70.6 & 70.6 & 71.9 & 70.8 & 96.3 & 95.9$^{\ast}$ & 75.1$^{\ast}$ & 68.3 & 7.48 & 11.3 & $-$87 \\
+\quad 10\% of filters + static PTQ & 81.4 & 78.7$^{\ast}$ & 71.7 & 70.2 & 70.5 & 67.7$^{\ast}$ & 96.2 & 95.4$^{\ast}$ & 76.3$^{\ast}$ & 65.3 & 7.73 & 9.2 & $-$87 \\
+\quad 10\% of filters + QAT & 82.4 & 80.1$^{\ast}$ & 68.7 & 68.5$^{\ast}$ & 69.6 & 68.8$^{\ast}$ & 95.8 & 95.4$^{\ast}$ & 76.9$^{\ast}$ & 66.5 & 7.71 & 9.2 & $-$87 \\
+\quad 2 blocks + static PTQ & 81.8 & 78.3$^{\ast}$ & 72.8 & 69.9 & 71.1 & 66.2$^{\ast}$ & 96.0 & 95.5$^{\ast}$ & 69.4 & 56.3$^{\ast}$ & 9.68 & 10.9 & $-$90 \\
+\quad 2 blocks + QAT & 81.9 & 79.4$^{\ast}$ & 71.1 & 70.2 & 71.3 & 68.7$^{\ast}$ & 95.9 & 95.6$^{\ast}$ & 67.6 & 55.7$^{\ast}$ & 9.70 & 10.9 & $-$90 \\
 \bottomrule
 \end{tabular}
 \end{sidewaystable}
 
-% ---------------------------------------------------------------- Table: main comparison
+% ---------------------------------------------------------------- Table: tab:compression-comparison
 \begin{sidewaystable}
 \centering
-\caption{Baseline vs.\ quantization vs.\ pruning vs.\ low-rank factorization (pruned and factorized models after fine-tuning). ResNet-18 on HAM10000, held-out test split ($n=1{,}502$); every model is evaluated the same way: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript. Each model is described in Table~\ref{tab:variants}; the \emph{control} is the baseline fine-tuned for 10 more epochs without compression. $\uparrow$/$\downarrow$: higher/lower is better. \textbf{Bold}: best compressed model in the column. $^{\ast}$: significant change vs.\ the baseline, up or down (paired bootstrap, $p<0.05$). $^{\dagger}$: mean of 3 runs (seeds 42, 1, 2); other rows: seed 42.}
+\caption{Effect of each compression method on the baseline, at the setting chosen on validation: ResNet-18 on HAM10000, held-out test split. \textbf{Bold}: best compressed model in the column. Every setting of every method: detail tables \ref{tab:detail-quant}--\ref{tab:detail-lowrank}; what each model is: Table~\ref{tab:variants}.}
 \label{tab:compression-comparison}
-\scriptsize
-\setlength{\tabcolsep}{2.2pt}
-\renewcommand{\arraystretch}{1.12}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
 \begin{threeparttable}
-\begin{tabular}{l ccccccc ccccccccc ccc}
+\begin{tabular}{@{}lccccccccccccc@{}}
 \toprule
- & \multicolumn{7}{c}{\textbf{Performance} (\%, macro-averaged)} & \multicolumn{9}{c}{\textbf{Efficiency} (CPU inference)} & \multicolumn{3}{c}{\textbf{Environment} (estimated)} \\
-\cmidrule(lr){2-8} \cmidrule(lr){9-17} \cmidrule(lr){18-20}
-\makecell[l]{\textbf{Model}} & \makecell{Acc.\,$\uparrow$} & \makecell{Bal.\\Acc.\,$\uparrow$} & \makecell{Prec.\,$\uparrow$} & \makecell{Spec.\,$\uparrow$} & \makecell{F1\,$\uparrow$} & \makecell{AUC\,$\uparrow$} & \makecell{Mel.\\Rec.\,$\uparrow$} & \makecell{Size\\(MB)\,$\downarrow$} & \makecell{Compr.\\($\times$)\,$\uparrow$} & \makecell{Params\\(M)\,$\downarrow$} & \makecell{GFLOPs\,$\downarrow$} & \makecell{Lat. 1T\\(ms)\,$\downarrow$} & \makecell{Speed-\\up 1T\\($\times$)\,$\uparrow$} & \makecell{Lat. 4T\\(ms)\,$\downarrow$} & \makecell{Thr. 4T\\(img/s)\,$\uparrow$} & \makecell{Peak\\RAM\\(MB)\,$\downarrow$} & \makecell{Energy\\(Wh/1k)\,$\downarrow$} & \makecell{$\Delta$\\Energy\\(\%)\,$\downarrow$} & \makecell{CO$_2$e\\(g/1k)\,$\downarrow$} \\
+ & \multicolumn{5}{c}{\textbf{Performance} (\%, macro-averaged)} & \multicolumn{8}{c}{\textbf{Efficiency} (CPU, batch 1) and \textbf{energy} (estimated)} \\
+\cmidrule(lr){2-6} \cmidrule(l){7-14}
+\textbf{Model} & \makecell{Acc.\,$\uparrow$} & \makecell{Bal.\\Acc.\,$\uparrow$} & \makecell{F1\,$\uparrow$} & \makecell{AUC\,$\uparrow$} & \makecell{Mel.\\Rec.\,$\uparrow$} & \makecell{Size\\(MB)\,$\downarrow$} & \makecell{Params\\(M)\,$\downarrow$} & \makecell{GFLOPs\,$\downarrow$} & \makecell{Latency\\1T (ms)\,$\downarrow$} & \makecell{Speed-up\\1T ($\times$)\,$\uparrow$} & \makecell{Peak\\RAM (MB)\,$\downarrow$} & \makecell{Energy\\(Wh/1k)\,$\downarrow$} & \makecell{$\Delta$Energy\\(\%)\,$\downarrow$} \\
 \midrule
-\rowcolor{gray!12} FP32 baseline (ResNet-18) & 81.8 & 73.4 & 72.7 & 95.8 & 72.4 & 96.3 & 64.7 & 44.80 & 1.00 & 11.18 & 3.64 & 50.7 & 1.00 & 14.6 & 75 & 77.3 & 3.37 & 0 & 1.90 \\
-\quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 80.8 & 72.7 & 69.0 & 95.6 & 70.0 & 96.0 & 62.1 & 44.82 & 1.00 & 11.18 & 3.64 & 50.8 & 1.00 & 14.7 & 77 & 77.3 & 3.34 & $-$2 & 1.89 \\
-\addlinespace[2pt]
-\multicolumn{20}{l}{\textit{Quantization (INT8)}} \\
-\quad Weight-only PTQ, per-tensor$^{a}$ & 81.6 & 74.4 & 72.3 & \textbf{95.9} & \textbf{72.9} & 96.1$^{\ast}$ & 70.7$^{\ast}$ & 11.29 & 3.97 & 11.18 & 3.64 & 51.0 & 0.99 & 14.7 & 75 & 79.7 & 3.38 & 0 & 1.90 \\
-\quad Weight-only PTQ, per-channel$^{a}$ & 82.0 & 72.3 & \textbf{74.6} & 95.6$^{\ast}$ & 72.6 & 96.3 & 62.9 & 11.31 & 3.96 & 11.18 & 3.64 & 50.8 & 1.00 & 14.9 & 74 & 78.4 & 3.31 & $-$2 & 1.86 \\
-\quad Static PTQ (W8A8) & 82.0 & 73.4 & 73.4 & \textbf{95.9} & 72.6 & 96.3 & 64.1 & 11.32 & 3.96 & 11.18 & 3.64 & 6.8 & 7.47 & 2.1 & 580 & 53.0 & 0.45 & $-$87 & 0.25 \\
-\quad QAT (W8A8)$^{\dagger}$ & 81.7 & 72.3 & 73.7 & 95.8 & 71.9 & 96.2 & 66.7 & 11.32 & 3.96 & 11.18 & 3.64 & 6.8 & 7.52 & 2.1 & 579 & 52.9 & 0.45 & $-$87 & 0.26 \\
-\addlinespace[2pt]
-\multicolumn{20}{l}{\textit{Unstructured pruning (weights zeroed)$^{b}$, after fine-tuning}} \\
-\quad 30\% of weights zeroed & 81.6 & 72.4 & 70.1 & 95.7 & 70.4 & 96.3 & 62.9 & 44.82 & 1.00 & 11.18 & 3.64 & 50.9 & 1.00 & 14.7 & 78 & 76.5 & 3.32 & $-$2 & 1.87 \\
-\quad 50\% of weights zeroed & 80.4 & 73.4 & 66.9$^{\ast}$ & 95.6 & 69.4 & 96.0 & 53.9$^{\ast}$ & 44.82 & 1.00 & 11.18 & 3.64 & 50.8 & 1.00 & 14.7 & 76 & 77.1 & 3.26 & $-$4 & 1.84 \\
-\quad 70\% of weights zeroed$^{\dagger}$ & \textbf{82.1} & 74.5 & 71.6 & 95.8 & 72.6 & 95.8 & 64.3 & 44.82 & 1.00 & 11.18 & 3.64 & 50.8 & 1.00 & 14.7 & 77 & 77.8 & 3.31 & $-$2 & 1.87 \\
-\quad 90\% of weights zeroed & 77.2$^{\ast}$ & 70.8 & 62.5$^{\ast}$ & 95.5 & 64.8$^{\ast}$ & 95.1$^{\ast}$ & 65.9 & 44.82 & 1.00 & 11.18 & 3.64 & 50.9 & 1.00 & 14.6 & 78 & 77.4 & 3.29 & $-$3 & 1.86 \\
-\addlinespace[2pt]
-\multicolumn{20}{l}{\textit{Filter pruning (filters removed), after fine-tuning}} \\
-\quad 10\% of filters removed$^{\dagger}$ & 79.9 & 70.4 & 67.3$^{\ast}$ & 95.5 & 68.3 & 95.5 & 64.1 & 36.28 & 1.23 & 9.05 & 3.08 & 47.6 & 1.07 & 14.0 & 80 & 69.3 & 3.21 & $-$6 & 1.81 \\
-\quad 20\% of filters removed & 78.0$^{\ast}$ & 70.6 & 64.7$^{\ast}$ & 95.3 & 66.7$^{\ast}$ & 95.6$^{\ast}$ & 65.3 & 28.75 & 1.56 & 7.17 & 2.58 & 43.2 & 1.18 & 13.3 & 90 & 62.4 & 2.91 & $-$15 & 1.64 \\
-\quad 30\% of filters removed & 73.1$^{\ast}$ & 68.3$^{\ast}$ & 58.9$^{\ast}$ & 94.7$^{\ast}$ & 62.1$^{\ast}$ & 94.4$^{\ast}$ & 65.3 & 22.15 & 2.02 & 5.52 & 2.12 & 36.8 & 1.38 & 11.7 & 99 & 56.1 & 2.34 & $-$31 & 1.32 \\
-\quad 40\% of filters removed & 70.4$^{\ast}$ & 68.9$^{\ast}$ & 56.0$^{\ast}$ & 94.5$^{\ast}$ & 60.7$^{\ast}$ & 93.7$^{\ast}$ & 59.9 & 16.37 & 2.74 & 4.07 & 1.71 & 31.9 & 1.60 & 10.4 & 121 & 50.9 & 2.15 & $-$37 & 1.21 \\
-\addlinespace[2pt]
-\multicolumn{20}{l}{\textit{Block pruning (residual blocks removed), after fine-tuning}} \\
-\quad 1 block (\texttt{layer2.1})$^{\dagger}$ & 81.0 & 73.5 & 70.3 & 95.6 & 71.2 & \textbf{96.4} & 61.7 & 43.63 & 1.03 & 10.88 & 3.18 & 46.6 & 1.12 & 14.0 & 81 & 77.0 & 3.09 & $-$10 & 1.74 \\
-\quad 2 blocks (+\texttt{layer1.0})$^{\dagger}$ & 78.9$^{\ast}$ & 72.0 & 66.4$^{\ast}$ & 95.3 & 68.4 & 95.7 & 61.3 & 43.33 & 1.03 & 10.81 & 2.72 & 41.0 & 1.27 & 12.6 & 94 & 74.5 & 2.68 & $-$22 & 1.51 \\
-\quad 3 blocks (+\texttt{layer3.1})$^{\dagger}$ & 77.7$^{\ast}$ & 71.0 & 62.7$^{\ast}$ & 95.3 & 66.0$^{\ast}$ & 95.5$^{\ast}$ & 63.7 & 38.59 & 1.16 & 9.63 & 2.25 & 35.7 & 1.46 & 10.8 & 106 & 69.7 & 2.35 & $-$32 & 1.33 \\
-\quad 4 blocks (+\texttt{layer4.1})$^{\dagger}$ & 70.9$^{\ast}$ & 67.2$^{\ast}$ & 54.1$^{\ast}$ & 94.6$^{\ast}$ & 58.0$^{\ast}$ & 94.5$^{\ast}$ & 64.7 & 19.70 & 2.27 & 4.91 & 1.79 & 28.3 & 1.84 & 8.7 & 120 & 51.3 & 2.07 & $-$40 & 1.17 \\
-\quad 5 blocks (+\texttt{layer1.1})$^{\dagger}$ & 69.4$^{\ast}$ & 64.0$^{\ast}$ & 53.3$^{\ast}$ & 94.2$^{\ast}$ & 56.0$^{\ast}$ & 92.9$^{\ast}$ & 65.7 & 19.40 & 2.31 & 4.84 & 1.33 & 23.0 & 2.26 & 7.2 & 143 & 50.6 & 1.71 & $-$50 & 0.96 \\
-\addlinespace[2pt]
-\multicolumn{20}{l}{\textit{Residual-branch pruning (branch removed, shortcut kept), after fine-tuning$^{c}$}} \\
-\quad 5 branches (+\texttt{layer4.0})$^{\dagger}$ & 62.4$^{\ast}$ & 61.5$^{\ast}$ & 46.0$^{\ast}$ & 93.6$^{\ast}$ & 49.9$^{\ast}$ & 91.2$^{\ast}$ & 64.1 & 5.52 & 8.11 & 1.37 & 1.44 & 24.7 & 2.06 & 7.7 & 137 & 36.7 & 1.77 & $-$48 & 1.00 \\
-\quad 6 branches (+\texttt{layer2.0})$^{\dagger}$ & 59.1$^{\ast}$ & 52.6$^{\ast}$ & 41.5$^{\ast}$ & 93.0$^{\ast}$ & 43.8$^{\ast}$ & 88.1$^{\ast}$ & 60.1 & 4.63 & 9.68 & 1.15 & 1.10 & 20.8 & 2.44 & 6.4 & 160 & 36.2 & 1.56 & $-$54 & 0.88 \\
-\quad 7 branches (+\texttt{layer1.1})$^{\dagger}$ & 57.0$^{\ast}$ & 51.8$^{\ast}$ & 37.8$^{\ast}$ & 92.7$^{\ast}$ & 40.9$^{\ast}$ & 87.2$^{\ast}$ & 59.3 & 4.32 & 10.36 & 1.07 & 0.63 & 15.6 & 3.25 & 4.9 & 206 & 34.4 & 1.23 & $-$64 & 0.69 \\
-\quad 8 branches (+\texttt{layer3.0})$^{\dagger}$ & 55.3$^{\ast}$ & 47.7$^{\ast}$ & 42.2$^{\ast}$ & 92.4$^{\ast}$ & 37.0$^{\ast}$ & 84.3$^{\ast}$ & 47.7$^{\ast}$ & \textbf{0.77} & \textbf{58.02} & \textbf{0.19} & \textbf{0.28} & 11.6 & 4.37 & 3.8 & 242 & \textbf{30.6} & 1.01 & $-$70 & 0.57 \\
-\addlinespace[2pt]
-\multicolumn{20}{l}{\textit{Low-rank factorization (spatial SVD of the block convs), after fine-tuning}} \\
-\quad 1.25$\times$ fewer MACs & 79.8$^{\ast}$ & 74.2 & 68.1$^{\ast}$ & 95.6 & 70.2 & 95.2$^{\ast}$ & 60.5 & 35.91 & 1.25 & 8.95 & 2.97 & 44.7 & 1.14 & 13.7 & 84 & 71.4 & 2.94 & $-$12 & 1.66 \\
-\quad 1.5$\times$ fewer MACs & 80.6 & 71.5 & 67.5$^{\ast}$ & 95.5 & 68.9$^{\ast}$ & 96.1 & 61.7 & 30.14 & 1.49 & 7.51 & 2.53 & 45.4 & 1.12 & 15.7 & 98 & 67.9 & 2.70 & $-$20 & 1.52 \\
-\quad 2$\times$ fewer MACs$^{\dagger}$ & 81.5 & 73.1 & 73.1 & 95.7 & 72.2 & 95.8 & 66.9 & 21.52 & 2.08 & 5.35 & 1.95 & 36.4 & 1.39 & 13.1 & 97 & 58.6 & 2.50 & $-$25 & 1.41 \\
-\quad 3$\times$ fewer MACs & 73.8$^{\ast}$ & 68.7$^{\ast}$ & 60.1$^{\ast}$ & 95.0$^{\ast}$ & 62.7$^{\ast}$ & 94.5$^{\ast}$ & \textbf{71.3}$^{\ast}$ & 14.06 & 3.19 & 3.49 & 1.40 & 30.5 & 1.67 & 11.1 & 112 & 52.0 & 2.16 & $-$36 & 1.22 \\
-\addlinespace[2pt]
-\multicolumn{20}{l}{\textit{Low-rank factorization (Tucker-2 of the block convs), after fine-tuning$^{d}$}} \\
-\quad 2$\times$ fewer MACs$^{\dagger}$ & 80.0 & 73.2 & 68.6 & 95.6 & 69.9 & 96.2 & 67.1 & 19.25 & 2.33 & 4.78 & 1.94 & 32.6 & 1.56 & 13.1 & 96 & 56.8 & 2.54 & $-$24 & 1.43 \\
-\quad 3$\times$ fewer MACs & 79.3$^{\ast}$ & \textbf{74.7} & 67.8$^{\ast}$ & 95.7 & 70.2 & 95.7$^{\ast}$ & \textbf{71.3}$^{\ast}$ & 12.41 & 3.61 & 3.07 & 1.40 & 27.4 & 1.85 & 11.8 & 111 & 51.0 & 2.27 & $-$32 & 1.28 \\
-\addlinespace[2pt]
-\multicolumn{20}{l}{\textit{Combined: spatial SVD 2$\times$ + INT8 (W8A8)}} \\
-\quad + static PTQ$^{\dagger}$ & 80.2 & 73.9 & 70.7 & 95.6 & 71.4 & 95.6$^{\ast}$ & 65.3 & 5.55 & 8.07 & 5.35 & 1.95 & \textbf{5.1} & \textbf{10.07} & \textbf{1.9} & 723 & 47.3 & \textbf{0.32} & \textbf{$-$90} & \textbf{0.18} \\
-\quad + QAT$^{\dagger}$ & 81.1 & 71.2 & 74.0 & 95.5 & 71.7 & 95.7$^{\ast}$ & 63.1 & 5.55 & 8.07 & 5.35 & 1.95 & \textbf{5.1} & 10.06 & \textbf{1.9} & 713 & 47.3 & \textbf{0.32} & \textbf{$-$90} & \textbf{0.18} \\
-\addlinespace[2pt]
-\multicolumn{20}{l}{\textit{Combined: Tucker-2 2$\times$ + INT8 (W8A8)$^{d}$}} \\
-\quad + static PTQ$^{\dagger}$ & 53.5$^{\ast}$ & 54.9$^{\ast}$ & 54.2$^{\ast}$ & 92.3$^{\ast}$ & 46.6$^{\ast}$ & 87.8$^{\ast}$ & 49.3 & 5.02 & 8.93 & 4.78 & 1.94 & 5.5 & 9.27 & 2.2 & \textbf{734} & 51.4 & 0.33 & \textbf{$-$90} & 0.19 \\
+\rowcolor{gray!12} FP32 baseline (ResNet-18) & 81.8 & 73.4 & 72.4 & 96.3 & 64.7 & 44.8 & 11.18 & 3.64 & 50.7 & 1.00 & 77 & 3.37 & 0 \\
+\quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 80.8 & 72.7 & 70.0 & 96.0 & 62.1 & 44.8 & 11.18 & 3.64 & 50.8 & 1.00 & 77 & 3.34 & $-$2 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Quantization (INT8), no training except QAT}} \\
+\quad Weight-only, per-channel$^{a}$ & 82.0 & 72.3 & \textbf{72.6} & \textbf{96.3} & 62.9 & 11.3 & 11.18 & 3.64 & 50.8 & 1.00 & 78 & 3.31 & $-$2 \\
+\quad Static PTQ (W8A8) & 82.0 & 73.4 & \textbf{72.6} & \textbf{96.3} & 64.1 & 11.3 & 11.18 & 3.64 & 6.8 & 7.47 & 53 & 0.45 & $-$87 \\
+\quad QAT (W8A8)$^{\dagger}$ & 81.7 & 72.3 & 71.9 & 96.2 & 66.7 & 11.3 & 11.18 & 3.64 & 6.8 & 7.52 & 53 & 0.45 & $-$87 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Pruning, after fine-tuning}} \\
+\quad Unstructured, 70\% of weights zeroed$^{b}$$^{\dagger}$ & \textbf{82.1} & \textbf{74.5} & \textbf{72.6} & 95.8 & 64.3 & 44.8 & 11.18 & 3.64 & 50.8 & 1.00 & 78 & 3.31 & $-$2 \\
+\quad Filter, 10\% of filters removed$^{\dagger}$ & 79.9 & 70.4 & 68.3 & 95.5 & 64.1 & 36.3 & 9.05 & 3.08 & 47.6 & 1.07 & 69 & 3.21 & $-$6 \\
+\quad Whole-block, 2 blocks removed$^{c}$$^{\dagger}$ & 78.9$^{\ast}$ & 72.0 & 68.4 & 95.7 & 61.3 & 43.3 & 10.81 & 2.72 & 41.0 & 1.27 & 74 & 2.68 & $-$22 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Low-rank factorization, after fine-tuning}} \\
+\quad Spatial SVD, 2$\times$ fewer MACs$^{\dagger}$ & 81.5 & 73.1 & 72.2 & 95.8 & 66.9 & 21.5 & 5.35 & 1.95 & 36.4 & 1.39 & 59 & 2.50 & $-$25 \\
+\quad Tucker-2, 2$\times$ fewer MACs$^{d}$$^{\dagger}$ & 80.0 & 73.2 & 69.9 & 96.2 & \textbf{67.1} & 19.3 & \textbf{4.78} & \textbf{1.94} & 32.6 & 1.56 & 57 & 2.54 & $-$24 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Combined with INT8 (W8A8)}} \\
+\quad \textbf{Spatial SVD 2$\times$ + static PTQ (final model)}$^{\dagger}$ & 80.2 & 73.9 & 71.4 & 95.6$^{\ast}$ & 65.3 & 5.6 & 5.35 & 1.95 & \textbf{5.1} & \textbf{10.07} & \textbf{47} & \textbf{0.32} & \textbf{$-$90} \\
+\quad Spatial SVD 2$\times$ + QAT$^{\dagger}$ & 81.1 & 71.2 & 71.7 & 95.7$^{\ast}$ & 63.1 & 5.6 & 5.35 & 1.95 & \textbf{5.1} & 10.06 & \textbf{47} & \textbf{0.32} & \textbf{$-$90} \\
+\quad Tucker-2 2$\times$ + static PTQ$^{d}$$^{\dagger}$ & 53.5$^{\ast}$ & 54.9$^{\ast}$ & 46.6$^{\ast}$ & 87.8$^{\ast}$ & 49.3 & \textbf{5.0} & \textbf{4.78} & \textbf{1.94} & 5.5 & 9.27 & 51 & 0.33 & \textbf{$-$90} \\
+\quad Unstructured 70\% + static PTQ$^{e}$ & 80.8 & 72.8 & 71.2 & 96.2 & 65.9 & 11.3 & 11.18 & 3.64 & 6.7 & 7.52 & 53 & 0.46 & $-$87 \\
+\quad Filter 10\% + static PTQ$^{e}$ & 78.7$^{\ast}$ & 70.2 & 67.7$^{\ast}$ & 95.4$^{\ast}$ & 65.3 & 9.2 & 9.05 & 3.08 & 6.6 & 7.73 & 49 & 0.44 & $-$87 \\
+\quad 2 blocks + QAT$^{e}$ & 79.4$^{\ast}$ & 70.2 & 68.7$^{\ast}$ & 95.6$^{\ast}$ & 55.7$^{\ast}$ & 10.9 & 10.81 & 2.72 & 5.3 & 9.70 & 51 & 0.35 & \textbf{$-$90} \\
 \bottomrule
 \end{tabular}
 \begin{tablenotes}[flushleft]
 \scriptsize
-\item \textit{How to read.} Bal.\ Acc.\ = macro recall; Mel.\ Rec.\ = melanoma recall. 95\% CIs are about $\pm$4 points on macro F1, so 1--2 point differences without $^{\ast}$ are not meaningful. For averaged rows ($^{\dagger}$), $^{\ast}$ means significant in all 3 runs in the same direction; per-run spread is in Table~\ref{tab:seed-robustness}. Static PTQ: the saved model (calibration seed 42) only.
-\item \textit{Speed.} Lat.: batch 1, median of 200 runs (30 warm-up), median of 3 interleaved repeats, at 1 thread (1T) and 4 threads (4T). Thr.: batch 32. Peak RAM: memory increase while loading and warming up. GFLOPs are counted on the FP32 graph for every model (INT8 runs the same operations in INT8). Models were timed in 12 sessions and FP32 latency varied from 50.7 to 54.0\,ms between them, so speed-up and $\Delta$Energy are computed against the FP32 model timed in the same session: compare those rather than absolute latencies.
-\item \textit{Environment.} Per 1{,}000 images at 1 thread. Energy is a CodeCarbon estimate (no hardware power counter; about 250\,W per active thread assumed), so it follows run time; differences below about 5\% are noise. CO$_2$e: Tunisian grid, 564\,g\,CO$_2$e/kWh.
-\item[a] Weights are INT8 on disk only; they are converted back to FP32 when loaded, so speed and energy do not change (by design).
-\item[b] Zeros are still stored and computed, hence no gain in size or speed. Non-zero parameters: 7.83/5.59/3.36/1.13\,M; gzip-compressed file: 32.0/24.3/16.2/7.2\,MB (FP32: 41.6\,MB).
-\item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. Mean of 3 seeds (42, 1, 2).
-\item[d] Tucker-2 was run after the test evaluation of the other models, with its settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum). It does not replace the final model.
-\item[] Every choice (selected epochs, settings, final model) was made on the validation split before the test split was loaded (evaluation/test\_protocol.md); these are the unbiased scores. Performance computed on the GPU for FP32 models, on the CPU for INT8 models (identical to the CPU results on validation); speed, size and energy are the CPU measurements of the validation sessions, which do not depend on the images.
+\item[] Held-out test split ($n=1{,}502$): every choice was made on validation before the test split was loaded (evaluation/test\_protocol.md). Performance on the GPU for FP32 models and the CPU for INT8 models; speed, size and energy are the CPU measurements of the validation sessions. $\uparrow$/$\downarrow$: higher/lower is better. $^{\ast}$: significant change vs.\ the baseline, up or down (paired bootstrap, $p<0.05$; 95\% CIs are about $\pm$4 points on macro F1, so 1--2 point differences without $^{\ast}$ are not meaningful). $^{\dagger}$: mean of 3 runs (seeds 42, 1, 2), $^{\ast}$ only if significant in all 3 in the same direction; other rows: seed 42. Bal.\ Acc.\ = macro recall; Mel.\ Rec.\ = melanoma recall.
+\item[] Speed: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript; batch 1, median of 200 runs, median of 3 interleaved repeats, 1 thread. FP32 latency varied from 50.6 to 54.0\,ms between the 16 timing sessions, so speed-up and $\Delta$Energy are against the FP32 model timed in the same session. GFLOPs are counted on the FP32 graph (INT8 runs the same operations in INT8). Energy: CodeCarbon estimate per 1{,}000 images (no power counter; it follows run time); differences below about 5\% are noise.
+\item[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.
+\item[b] Zeros are still stored and computed (dense kernels), so no gain in size or speed. Non-zero parameters: 7.83/5.59/3.36/1.13\,M at 30/50/70/90\%.
+\item[c] Removing the residual branch of a block with an identity shortcut is removing the block, so 1--4 branches are the models of 1--4 blocks; 5--8 also remove downsampling blocks (their 1$\times$1 shortcut is kept).
+\item[d] Tucker-2 was run after the first test evaluation, settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum).
+\item[e] Pruning + INT8: seed 42 only, run after the first test evaluation, settings fixed beforehand (evaluation/test\_protocol.md, addendum). In Table~\ref{tab:compression-comparison}: the pruning setting chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every combination is in the detail tables.
 \end{tablenotes}
 \end{threeparttable}
 \end{sidewaystable}
+
+% ---------------------------------------------------------------- Table: tab:detail-quant
+\begin{sidewaystable}
+\centering
+\caption{Detail: Quantization (INT8): every method. Test split; same columns and notes as Table~\ref{tab:compression-comparison}.}
+\label{tab:detail-quant}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{threeparttable}
+\begin{tabular}{@{}lccccccccccccc@{}}
+\toprule
+ & \multicolumn{5}{c}{\textbf{Performance} (\%, macro-averaged)} & \multicolumn{8}{c}{\textbf{Efficiency} (CPU, batch 1) and \textbf{energy} (estimated)} \\
+\cmidrule(lr){2-6} \cmidrule(l){7-14}
+\textbf{Model} & \makecell{Acc.\,$\uparrow$} & \makecell{Bal.\\Acc.\,$\uparrow$} & \makecell{F1\,$\uparrow$} & \makecell{AUC\,$\uparrow$} & \makecell{Mel.\\Rec.\,$\uparrow$} & \makecell{Size\\(MB)\,$\downarrow$} & \makecell{Params\\(M)\,$\downarrow$} & \makecell{GFLOPs\,$\downarrow$} & \makecell{Latency\\1T (ms)\,$\downarrow$} & \makecell{Speed-up\\1T ($\times$)\,$\uparrow$} & \makecell{Peak\\RAM (MB)\,$\downarrow$} & \makecell{Energy\\(Wh/1k)\,$\downarrow$} & \makecell{$\Delta$Energy\\(\%)\,$\downarrow$} \\
+\midrule
+\rowcolor{gray!12} FP32 baseline (ResNet-18) & 81.8 & 73.4 & 72.4 & 96.3 & 64.7 & 44.8 & 11.18 & 3.64 & 50.7 & 1.00 & 77 & 3.37 & 0 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Post-training (no training)}} \\
+\quad Weight-only, per-tensor$^{a}$ & 81.6 & 74.4 & 72.9 & 96.1$^{\ast}$ & 70.7$^{\ast}$ & 11.3 & 11.18 & 3.64 & 51.0 & 0.99 & 80 & 3.38 & 0 \\
+\quad Weight-only, per-channel$^{a}$ & 82.0 & 72.3 & 72.6 & 96.3 & 62.9 & 11.3 & 11.18 & 3.64 & 50.8 & 1.00 & 78 & 3.31 & $-$2 \\
+\quad Static PTQ (W8A8) & 82.0 & 73.4 & 72.6 & 96.3 & 64.1 & 11.3 & 11.18 & 3.64 & 6.8 & 7.47 & 53 & 0.45 & $-$87 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Quantization-aware training (10 epochs)}} \\
+\quad QAT (W8A8)$^{\dagger}$ & 81.7 & 72.3 & 71.9 & 96.2 & 66.7 & 11.3 & 11.18 & 3.64 & 6.8 & 7.52 & 53 & 0.45 & $-$87 \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}[flushleft]
+\scriptsize
+\item[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.
+\end{tablenotes}
+\end{threeparttable}
+\end{sidewaystable}
+
+% ---------------------------------------------------------------- Table: tab:detail-unstructured
+\begin{sidewaystable}
+\centering
+\caption{Detail: Unstructured pruning (weights zeroed$^{b}$): every sparsity, alone and with INT8. Test split; same columns and notes as Table~\ref{tab:compression-comparison}.}
+\label{tab:detail-unstructured}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{threeparttable}
+\begin{tabular}{@{}lccccccccccccc@{}}
+\toprule
+ & \multicolumn{5}{c}{\textbf{Performance} (\%, macro-averaged)} & \multicolumn{8}{c}{\textbf{Efficiency} (CPU, batch 1) and \textbf{energy} (estimated)} \\
+\cmidrule(lr){2-6} \cmidrule(l){7-14}
+\textbf{Model} & \makecell{Acc.\,$\uparrow$} & \makecell{Bal.\\Acc.\,$\uparrow$} & \makecell{F1\,$\uparrow$} & \makecell{AUC\,$\uparrow$} & \makecell{Mel.\\Rec.\,$\uparrow$} & \makecell{Size\\(MB)\,$\downarrow$} & \makecell{Params\\(M)\,$\downarrow$} & \makecell{GFLOPs\,$\downarrow$} & \makecell{Latency\\1T (ms)\,$\downarrow$} & \makecell{Speed-up\\1T ($\times$)\,$\uparrow$} & \makecell{Peak\\RAM (MB)\,$\downarrow$} & \makecell{Energy\\(Wh/1k)\,$\downarrow$} & \makecell{$\Delta$Energy\\(\%)\,$\downarrow$} \\
+\midrule
+\rowcolor{gray!12} FP32 baseline (ResNet-18) & 81.8 & 73.4 & 72.4 & 96.3 & 64.7 & 44.8 & 11.18 & 3.64 & 50.7 & 1.00 & 77 & 3.37 & 0 \\
+\quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 80.8 & 72.7 & 70.0 & 96.0 & 62.1 & 44.8 & 11.18 & 3.64 & 50.8 & 1.00 & 77 & 3.34 & $-$2 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Pruned, FP32 (after fine-tuning)}} \\
+\quad 30\% zeroed & 81.6 & 72.4 & 70.4 & 96.3 & 62.9 & 44.8 & 11.18 & 3.64 & 50.9 & 1.00 & 76 & 3.32 & $-$2 \\
+\quad 50\% zeroed & 80.4 & 73.4 & 69.4 & 96.0 & 53.9$^{\ast}$ & 44.8 & 11.18 & 3.64 & 50.8 & 1.00 & 77 & 3.26 & $-$4 \\
+\quad 70\% zeroed$^{\dagger}$ & 82.1 & 74.5 & 72.6 & 95.8 & 64.3 & 44.8 & 11.18 & 3.64 & 50.8 & 1.00 & 78 & 3.31 & $-$2 \\
+\quad 90\% zeroed & 77.2$^{\ast}$ & 70.8 & 64.8$^{\ast}$ & 95.1$^{\ast}$ & 65.9 & 44.8 & 11.18 & 3.64 & 50.9 & 1.00 & 77 & 3.29 & $-$3 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ weight-only INT8 (per-channel)$^{a}$$^{e}$ (seed 42)}} \\
+\quad 30\% zeroed & 82.4 & 72.6 & 71.3 & 96.4 & 62.9 & 11.3 & 11.18 & 3.64 & 50.8 & 1.00 & 79 & 3.38 & 0 \\
+\quad 50\% zeroed & 80.2$^{\ast}$ & 72.7 & 68.9 & 96.1 & 50.3$^{\ast}$ & 11.3 & 11.18 & 3.64 & 50.8 & 1.00 & 78 & 3.37 & 0 \\
+\quad 70\% zeroed & 81.2 & 74.3 & 72.1 & 96.1 & 64.7 & 11.3 & 11.18 & 3.64 & 50.8 & 1.00 & 78 & 3.38 & 0 \\
+\quad 90\% zeroed & 76.6$^{\ast}$ & 70.4 & 64.6$^{\ast}$ & 95.1$^{\ast}$ & 66.5 & 11.3 & 11.18 & 3.64 & 50.5 & 1.00 & 78 & 3.33 & $-$2 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ static PTQ (W8A8)$^{e}$ (seed 42)}} \\
+\quad 30\% zeroed & 81.6 & 72.3 & 70.3 & 96.2 & 61.7 & 11.3 & 11.18 & 3.64 & 6.8 & 7.46 & 53 & 0.46 & $-$87 \\
+\quad 50\% zeroed & 79.7$^{\ast}$ & 72.4 & 68.3$^{\ast}$ & 96.0 & 50.3$^{\ast}$ & 11.3 & 11.18 & 3.64 & 6.8 & 7.44 & 53 & 0.45 & $-$87 \\
+\quad 70\% zeroed & 80.8 & 72.8 & 71.2 & 96.2 & 65.9 & 11.3 & 11.18 & 3.64 & 6.7 & 7.52 & 53 & 0.46 & $-$87 \\
+\quad 90\% zeroed & 76.6$^{\ast}$ & 71.2 & 65.2$^{\ast}$ & 95.1$^{\ast}$ & 67.1 & 11.3 & 11.18 & 3.64 & 6.8 & 7.49 & 53 & 0.45 & $-$87 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ QAT (W8A8)$^{e}$ (seed 42)}} \\
+\quad 30\% zeroed & 81.8 & 72.0 & 71.3 & 96.4 & 64.1 & 11.3 & 11.18 & 3.64 & 6.8 & 7.45 & 53 & 0.46 & $-$87 \\
+\quad 50\% zeroed & 81.6 & 71.1 & 71.0 & 95.9$^{\ast}$ & 64.1 & 11.3 & 11.18 & 3.64 & 6.8 & 7.44 & 53 & 0.45 & $-$87 \\
+\quad 70\% zeroed & 80.8 & 70.6 & 70.8 & 95.9$^{\ast}$ & 68.3 & 11.3 & 11.18 & 3.64 & 6.8 & 7.48 & 53 & 0.45 & $-$87 \\
+\quad 90\% zeroed & 76.8$^{\ast}$ & 71.3 & 66.6$^{\ast}$ & 94.3$^{\ast}$ & 65.3 & 11.3 & 11.18 & 3.64 & 6.8 & 7.46 & 53 & 0.45 & $-$87 \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}[flushleft]
+\scriptsize
+\item[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.
+\item[b] Zeros are still stored and computed (dense kernels), so no gain in size or speed. Non-zero parameters: 7.83/5.59/3.36/1.13\,M at 30/50/70/90\%.
+\item[e] Pruning + INT8: seed 42 only, run after the first test evaluation, settings fixed beforehand (evaluation/test\_protocol.md, addendum). In Table~\ref{tab:compression-comparison}: the pruning setting chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every combination is in the detail tables.
+\end{tablenotes}
+\end{threeparttable}
+\end{sidewaystable}
+
+% ---------------------------------------------------------------- Table: tab:detail-filter
+\begin{sidewaystable}
+\centering
+\caption{Detail: Filter pruning (filters removed): every ratio, alone and with INT8. Test split; same columns and notes as Table~\ref{tab:compression-comparison}.}
+\label{tab:detail-filter}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{threeparttable}
+\begin{tabular}{@{}lccccccccccccc@{}}
+\toprule
+ & \multicolumn{5}{c}{\textbf{Performance} (\%, macro-averaged)} & \multicolumn{8}{c}{\textbf{Efficiency} (CPU, batch 1) and \textbf{energy} (estimated)} \\
+\cmidrule(lr){2-6} \cmidrule(l){7-14}
+\textbf{Model} & \makecell{Acc.\,$\uparrow$} & \makecell{Bal.\\Acc.\,$\uparrow$} & \makecell{F1\,$\uparrow$} & \makecell{AUC\,$\uparrow$} & \makecell{Mel.\\Rec.\,$\uparrow$} & \makecell{Size\\(MB)\,$\downarrow$} & \makecell{Params\\(M)\,$\downarrow$} & \makecell{GFLOPs\,$\downarrow$} & \makecell{Latency\\1T (ms)\,$\downarrow$} & \makecell{Speed-up\\1T ($\times$)\,$\uparrow$} & \makecell{Peak\\RAM (MB)\,$\downarrow$} & \makecell{Energy\\(Wh/1k)\,$\downarrow$} & \makecell{$\Delta$Energy\\(\%)\,$\downarrow$} \\
+\midrule
+\rowcolor{gray!12} FP32 baseline (ResNet-18) & 81.8 & 73.4 & 72.4 & 96.3 & 64.7 & 44.8 & 11.18 & 3.64 & 50.7 & 1.00 & 77 & 3.37 & 0 \\
+\quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 80.8 & 72.7 & 70.0 & 96.0 & 62.1 & 44.8 & 11.18 & 3.64 & 50.8 & 1.00 & 77 & 3.34 & $-$2 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Pruned, FP32 (after fine-tuning)}} \\
+\quad 10\% of filters$^{\dagger}$ & 79.9 & 70.4 & 68.3 & 95.5 & 64.1 & 36.3 & 9.05 & 3.08 & 47.6 & 1.07 & 69 & 3.21 & $-$6 \\
+\quad 20\% of filters & 78.0$^{\ast}$ & 70.6 & 66.7$^{\ast}$ & 95.6$^{\ast}$ & 65.3 & 28.8 & 7.17 & 2.58 & 43.2 & 1.18 & 62 & 2.91 & $-$15 \\
+\quad 30\% of filters & 73.1$^{\ast}$ & 68.3$^{\ast}$ & 62.1$^{\ast}$ & 94.4$^{\ast}$ & 65.3 & 22.2 & 5.52 & 2.12 & 36.8 & 1.38 & 56 & 2.34 & $-$31 \\
+\quad 40\% of filters & 70.4$^{\ast}$ & 68.9$^{\ast}$ & 60.7$^{\ast}$ & 93.7$^{\ast}$ & 59.9 & 16.4 & 4.07 & 1.71 & 31.9 & 1.60 & 51 & 2.15 & $-$37 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ weight-only INT8 (per-channel)$^{a}$$^{e}$ (seed 42)}} \\
+\quad 10\% of filters & 80.0$^{\ast}$ & 68.5$^{\ast}$ & 67.1$^{\ast}$ & 95.5$^{\ast}$ & 65.3 & 9.2 & 9.05 & 3.08 & 47.9 & 1.07 & 71 & 3.21 & $-$4 \\
+\quad 20\% of filters & 78.3$^{\ast}$ & 70.8 & 66.6$^{\ast}$ & 95.7$^{\ast}$ & 60.5 & 7.3 & 7.17 & 2.58 & 42.9 & 1.19 & 64 & 2.89 & $-$14 \\
+\quad 30\% of filters & 73.5$^{\ast}$ & 68.2$^{\ast}$ & 62.0$^{\ast}$ & 94.2$^{\ast}$ & 63.5 & 5.6 & 5.52 & 2.12 & 36.4 & 1.40 & 56 & 2.50 & $-$25 \\
+\quad 40\% of filters & 70.3$^{\ast}$ & 68.3$^{\ast}$ & 59.4$^{\ast}$ & 93.5$^{\ast}$ & 59.3 & 4.2 & 4.07 & 1.71 & 31.8 & 1.61 & 50 & 2.21 & $-$34 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ static PTQ (W8A8)$^{e}$ (seed 42)}} \\
+\quad 10\% of filters & 78.7$^{\ast}$ & 70.2 & 67.7$^{\ast}$ & 95.4$^{\ast}$ & 65.3 & 9.2 & 9.05 & 3.08 & 6.6 & 7.73 & 49 & 0.44 & $-$87 \\
+\quad 20\% of filters & 78.2$^{\ast}$ & 71.4 & 67.0$^{\ast}$ & 95.7$^{\ast}$ & 60.5 & 7.3 & 7.17 & 2.58 & 5.9 & 8.70 & 45 & 0.39 & $-$88 \\
+\quad 30\% of filters & 73.3$^{\ast}$ & 67.8$^{\ast}$ & 62.3$^{\ast}$ & 94.6$^{\ast}$ & 63.5 & 5.6 & 5.52 & 2.12 & 5.0 & 10.13 & 42 & 0.33 & $-$90 \\
+\quad 40\% of filters & 69.5$^{\ast}$ & 68.9$^{\ast}$ & 59.6$^{\ast}$ & 93.6$^{\ast}$ & 61.1 & 4.2 & 4.07 & 1.71 & 4.4 & 11.52 & 38 & 0.29 & $-$91 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ QAT (W8A8)$^{e}$ (seed 42)}} \\
+\quad 10\% of filters & 80.1$^{\ast}$ & 68.5$^{\ast}$ & 68.8$^{\ast}$ & 95.4$^{\ast}$ & 66.5 & 9.2 & 9.05 & 3.08 & 6.6 & 7.71 & 49 & 0.44 & $-$87 \\
+\quad 20\% of filters & 77.1$^{\ast}$ & 70.6 & 67.6$^{\ast}$ & 95.0$^{\ast}$ & 67.1 & 7.3 & 7.17 & 2.58 & 5.9 & 8.70 & 45 & 0.38 & $-$89 \\
+\quad 30\% of filters & 73.4$^{\ast}$ & 66.7$^{\ast}$ & 62.6$^{\ast}$ & 93.2$^{\ast}$ & 63.5 & 5.6 & 5.52 & 2.12 & 5.0 & 10.12 & 42 & 0.33 & $-$90 \\
+\quad 40\% of filters & 69.7$^{\ast}$ & 68.5$^{\ast}$ & 60.3$^{\ast}$ & 93.7$^{\ast}$ & 50.9$^{\ast}$ & 4.2 & 4.07 & 1.71 & 4.4 & 11.53 & 38 & 0.29 & $-$91 \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}[flushleft]
+\scriptsize
+\item[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.
+\item[e] Pruning + INT8: seed 42 only, run after the first test evaluation, settings fixed beforehand (evaluation/test\_protocol.md, addendum). In Table~\ref{tab:compression-comparison}: the pruning setting chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every combination is in the detail tables.
+\end{tablenotes}
+\end{threeparttable}
+\end{sidewaystable}
+
+% ---------------------------------------------------------------- Table: tab:detail-blocks
+\begin{sidewaystable}
+\centering
+\caption{Detail: Whole-block pruning (residual blocks removed, in the order \texttt{layer2.1}, \texttt{layer1.0}, \texttt{layer3.1}, \texttt{layer4.1}, \texttt{layer1.1}): every depth, alone and with INT8. Test split; same columns and notes as Table~\ref{tab:compression-comparison}.}
+\label{tab:detail-blocks}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{threeparttable}
+\begin{tabular}{@{}lccccccccccccc@{}}
+\toprule
+ & \multicolumn{5}{c}{\textbf{Performance} (\%, macro-averaged)} & \multicolumn{8}{c}{\textbf{Efficiency} (CPU, batch 1) and \textbf{energy} (estimated)} \\
+\cmidrule(lr){2-6} \cmidrule(l){7-14}
+\textbf{Model} & \makecell{Acc.\,$\uparrow$} & \makecell{Bal.\\Acc.\,$\uparrow$} & \makecell{F1\,$\uparrow$} & \makecell{AUC\,$\uparrow$} & \makecell{Mel.\\Rec.\,$\uparrow$} & \makecell{Size\\(MB)\,$\downarrow$} & \makecell{Params\\(M)\,$\downarrow$} & \makecell{GFLOPs\,$\downarrow$} & \makecell{Latency\\1T (ms)\,$\downarrow$} & \makecell{Speed-up\\1T ($\times$)\,$\uparrow$} & \makecell{Peak\\RAM (MB)\,$\downarrow$} & \makecell{Energy\\(Wh/1k)\,$\downarrow$} & \makecell{$\Delta$Energy\\(\%)\,$\downarrow$} \\
+\midrule
+\rowcolor{gray!12} FP32 baseline (ResNet-18) & 81.8 & 73.4 & 72.4 & 96.3 & 64.7 & 44.8 & 11.18 & 3.64 & 50.7 & 1.00 & 77 & 3.37 & 0 \\
+\quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 80.8 & 72.7 & 70.0 & 96.0 & 62.1 & 44.8 & 11.18 & 3.64 & 50.8 & 1.00 & 77 & 3.34 & $-$2 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Pruned, FP32 (after fine-tuning)}} \\
+\quad 1 block$^{\dagger}$ & 81.0 & 73.5 & 71.2 & 96.4 & 61.7 & 43.6 & 10.88 & 3.18 & 46.6 & 1.12 & 77 & 3.09 & $-$10 \\
+\quad 2 blocks$^{\dagger}$ & 78.9$^{\ast}$ & 72.0 & 68.4 & 95.7 & 61.3 & 43.3 & 10.81 & 2.72 & 41.0 & 1.27 & 74 & 2.68 & $-$22 \\
+\quad 3 blocks$^{\dagger}$ & 77.7$^{\ast}$ & 71.0 & 66.0$^{\ast}$ & 95.5$^{\ast}$ & 63.7 & 38.6 & 9.63 & 2.25 & 35.7 & 1.46 & 70 & 2.35 & $-$32 \\
+\quad 4 blocks$^{\dagger}$ & 70.9$^{\ast}$ & 67.2$^{\ast}$ & 58.0$^{\ast}$ & 94.5$^{\ast}$ & 64.7 & 19.7 & 4.91 & 1.79 & 28.3 & 1.84 & 51 & 2.07 & $-$40 \\
+\quad 5 blocks$^{\dagger}$ & 69.4$^{\ast}$ & 64.0$^{\ast}$ & 56.0$^{\ast}$ & 92.9$^{\ast}$ & 65.7 & 19.4 & 4.84 & 1.33 & 23.0 & 2.26 & 51 & 1.71 & $-$50 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ weight-only INT8 (per-channel)$^{a}$$^{e}$ (seed 42)}} \\
+\quad 1 block & 81.4 & 72.5 & 71.3 & 95.9 & 61.1 & 11.0 & 10.88 & 3.18 & 46.1 & 1.11 & 78 & 3.04 & $-$9 \\
+\quad 2 blocks & 78.4$^{\ast}$ & 69.9 & 66.5$^{\ast}$ & 95.5$^{\ast}$ & 56.3$^{\ast}$ & 10.9 & 10.81 & 2.72 & 40.6 & 1.26 & 75 & 2.65 & $-$21 \\
+\quad 3 blocks & 77.9$^{\ast}$ & 67.4$^{\ast}$ & 64.5$^{\ast}$ & 95.4$^{\ast}$ & 58.7 & 9.7 & 9.63 & 2.25 & 35.5 & 1.44 & 69 & 2.35 & $-$30 \\
+\quad 4 blocks & 70.6$^{\ast}$ & 67.9$^{\ast}$ & 57.5$^{\ast}$ & 94.4$^{\ast}$ & 65.9 & 5.0 & 4.91 & 1.79 & 28.0 & 1.82 & 51 & 2.02 & $-$40 \\
+\quad 5 blocks & 69.8$^{\ast}$ & 63.3$^{\ast}$ & 54.9$^{\ast}$ & 92.9$^{\ast}$ & 59.9 & 4.9 & 4.84 & 1.33 & 22.6 & 2.26 & 50 & 1.67 & $-$50 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ static PTQ (W8A8)$^{e}$ (seed 42)}} \\
+\quad 1 block & 80.5 & 73.9 & 71.5 & 95.8 & 63.5 & 11.0 & 10.88 & 3.18 & 6.1 & 8.41 & 52 & 0.41 & $-$88 \\
+\quad 2 blocks & 78.3$^{\ast}$ & 69.9 & 66.2$^{\ast}$ & 95.5$^{\ast}$ & 56.3$^{\ast}$ & 10.9 & 10.81 & 2.72 & 5.3 & 9.68 & 51 & 0.35 & $-$90 \\
+\quad 3 blocks & 77.6$^{\ast}$ & 69.2 & 64.5$^{\ast}$ & 95.3$^{\ast}$ & 59.3 & 9.8 & 9.63 & 2.25 & 4.6 & 11.21 & 48 & 0.30 & $-$91 \\
+\quad 4 blocks & 69.9$^{\ast}$ & 67.8$^{\ast}$ & 57.5$^{\ast}$ & 94.4$^{\ast}$ & 61.7 & 5.0 & 4.91 & 1.79 & 3.7 & 13.75 & 37 & 0.25 & $-$93 \\
+\quad 5 blocks & 68.7$^{\ast}$ & 64.4$^{\ast}$ & 55.4$^{\ast}$ & 93.0$^{\ast}$ & 60.5 & 4.9 & 4.84 & 1.33 & 2.9 & 17.66 & 36 & 0.19 & $-$94 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ QAT (W8A8)$^{e}$ (seed 42)}} \\
+\quad 1 block & 81.2 & 71.8 & 72.1 & 95.7 & 61.1 & 11.0 & 10.88 & 3.18 & 6.1 & 8.42 & 52 & 0.40 & $-$88 \\
+\quad 2 blocks & 79.4$^{\ast}$ & 70.2 & 68.7$^{\ast}$ & 95.6$^{\ast}$ & 55.7$^{\ast}$ & 10.9 & 10.81 & 2.72 & 5.3 & 9.70 & 51 & 0.35 & $-$90 \\
+\quad 3 blocks & 78.8$^{\ast}$ & 68.0$^{\ast}$ & 66.6$^{\ast}$ & 95.3$^{\ast}$ & 56.9$^{\ast}$ & 9.8 & 9.63 & 2.25 & 4.5 & 11.23 & 48 & 0.30 & $-$91 \\
+\quad 4 blocks & 71.1$^{\ast}$ & 67.1$^{\ast}$ & 59.1$^{\ast}$ & 94.4$^{\ast}$ & 64.1 & 5.0 & 4.91 & 1.79 & 3.7 & 13.81 & 37 & 0.25 & $-$93 \\
+\quad 5 blocks & 69.6$^{\ast}$ & 64.9$^{\ast}$ & 57.3$^{\ast}$ & 92.8$^{\ast}$ & 55.7$^{\ast}$ & 4.9 & 4.84 & 1.33 & 2.9 & 17.59 & 36 & 0.19 & $-$94 \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}[flushleft]
+\scriptsize
+\item[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.
+\item[e] Pruning + INT8: seed 42 only, run after the first test evaluation, settings fixed beforehand (evaluation/test\_protocol.md, addendum). In Table~\ref{tab:compression-comparison}: the pruning setting chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every combination is in the detail tables.
+\end{tablenotes}
+\end{threeparttable}
+\end{sidewaystable}
+
+% ---------------------------------------------------------------- Table: tab:detail-branches
+\begin{sidewaystable}
+\centering
+\caption{Detail: Residual-branch pruning (branch removed, shortcut kept$^{c}$): 5--8 branches, alone and with INT8. Test split; same columns and notes as Table~\ref{tab:compression-comparison}.}
+\label{tab:detail-branches}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{threeparttable}
+\begin{tabular}{@{}lccccccccccccc@{}}
+\toprule
+ & \multicolumn{5}{c}{\textbf{Performance} (\%, macro-averaged)} & \multicolumn{8}{c}{\textbf{Efficiency} (CPU, batch 1) and \textbf{energy} (estimated)} \\
+\cmidrule(lr){2-6} \cmidrule(l){7-14}
+\textbf{Model} & \makecell{Acc.\,$\uparrow$} & \makecell{Bal.\\Acc.\,$\uparrow$} & \makecell{F1\,$\uparrow$} & \makecell{AUC\,$\uparrow$} & \makecell{Mel.\\Rec.\,$\uparrow$} & \makecell{Size\\(MB)\,$\downarrow$} & \makecell{Params\\(M)\,$\downarrow$} & \makecell{GFLOPs\,$\downarrow$} & \makecell{Latency\\1T (ms)\,$\downarrow$} & \makecell{Speed-up\\1T ($\times$)\,$\uparrow$} & \makecell{Peak\\RAM (MB)\,$\downarrow$} & \makecell{Energy\\(Wh/1k)\,$\downarrow$} & \makecell{$\Delta$Energy\\(\%)\,$\downarrow$} \\
+\midrule
+\rowcolor{gray!12} FP32 baseline (ResNet-18) & 81.8 & 73.4 & 72.4 & 96.3 & 64.7 & 44.8 & 11.18 & 3.64 & 50.7 & 1.00 & 77 & 3.37 & 0 \\
+\quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 80.8 & 72.7 & 70.0 & 96.0 & 62.1 & 44.8 & 11.18 & 3.64 & 50.8 & 1.00 & 77 & 3.34 & $-$2 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Pruned, FP32 (after fine-tuning)}} \\
+\quad 5 branches$^{\dagger}$ & 62.4$^{\ast}$ & 61.5$^{\ast}$ & 49.9$^{\ast}$ & 91.2$^{\ast}$ & 64.1 & 5.5 & 1.37 & 1.44 & 24.7 & 2.06 & 37 & 1.77 & $-$48 \\
+\quad 6 branches$^{\dagger}$ & 59.1$^{\ast}$ & 52.6$^{\ast}$ & 43.8$^{\ast}$ & 88.1$^{\ast}$ & 60.1 & 4.6 & 1.15 & 1.10 & 20.8 & 2.44 & 36 & 1.56 & $-$54 \\
+\quad 7 branches$^{\dagger}$ & 57.0$^{\ast}$ & 51.8$^{\ast}$ & 40.9$^{\ast}$ & 87.2$^{\ast}$ & 59.3 & 4.3 & 1.07 & 0.63 & 15.6 & 3.25 & 34 & 1.23 & $-$64 \\
+\quad 8 branches$^{\dagger}$ & 55.3$^{\ast}$ & 47.7$^{\ast}$ & 37.0$^{\ast}$ & 84.3$^{\ast}$ & 47.7$^{\ast}$ & 0.8 & 0.19 & 0.28 & 11.6 & 4.37 & 31 & 1.01 & $-$70 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ weight-only INT8 (per-channel)$^{a}$$^{e}$ (seed 42)}} \\
+\quad 5 branches & 62.1$^{\ast}$ & 62.1$^{\ast}$ & 50.4$^{\ast}$ & 91.3$^{\ast}$ & 60.5 & 1.4 & 1.37 & 1.44 & 24.8 & 2.07 & 36 & 1.74 & $-$50 \\
+\quad 6 branches & 57.5$^{\ast}$ & 51.8$^{\ast}$ & 42.3$^{\ast}$ & 88.2$^{\ast}$ & 56.9 & 1.2 & 1.15 & 1.10 & 20.7 & 2.47 & 38 & 1.59 & $-$54 \\
+\quad 7 branches & 57.3$^{\ast}$ & 52.8$^{\ast}$ & 41.6$^{\ast}$ & 87.6$^{\ast}$ & 59.9 & 1.1 & 1.07 & 0.63 & 15.5 & 3.30 & 34 & 1.22 & $-$65 \\
+\quad 8 branches & 54.3$^{\ast}$ & 46.8$^{\ast}$ & 36.5$^{\ast}$ & 84.4$^{\ast}$ & 44.9$^{\ast}$ & 0.2 & 0.19 & 0.28 & 11.9 & 4.32 & 30 & 1.02 & $-$70 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ static PTQ (W8A8)$^{e}$ (seed 42)}} \\
+\quad 5 branches & 60.9$^{\ast}$ & 61.8$^{\ast}$ & 50.0$^{\ast}$ & 91.3$^{\ast}$ & 59.9 & 1.5 & 1.37 & 1.44 & 3.0 & 17.00 & 29 & 0.20 & $-$94 \\
+\quad 6 branches & 56.9$^{\ast}$ & 53.0$^{\ast}$ & 42.9$^{\ast}$ & 88.5$^{\ast}$ & 56.3 & 1.2 & 1.15 & 1.10 & 2.4 & 21.04 & 28 & 0.16 & $-$95 \\
+\quad 7 branches & 55.0$^{\ast}$ & 51.2$^{\ast}$ & 39.8$^{\ast}$ & 87.5$^{\ast}$ & 56.9 & 1.1 & 1.07 & 0.63 & 1.6 & 31.12 & 27 & 0.11 & $-$97 \\
+\quad 8 branches & 53.6$^{\ast}$ & 47.0$^{\ast}$ & 36.4$^{\ast}$ & 84.4$^{\ast}$ & 42.5$^{\ast}$ & 0.2 & 0.19 & 0.28 & 1.1 & 48.13 & 24 & 0.07 & $-$98 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{+ QAT (W8A8)$^{e}$ (seed 42)}} \\
+\quad 5 branches & 62.8$^{\ast}$ & 61.4$^{\ast}$ & 49.8$^{\ast}$ & 91.2$^{\ast}$ & 59.9 & 1.5 & 1.37 & 1.44 & 3.0 & 17.00 & 29 & 0.20 & $-$94 \\
+\quad 6 branches & 58.7$^{\ast}$ & 51.9$^{\ast}$ & 42.8$^{\ast}$ & 88.4$^{\ast}$ & 54.5$^{\ast}$ & 1.2 & 1.15 & 1.10 & 2.4 & 21.01 & 28 & 0.16 & $-$95 \\
+\quad 7 branches & 53.5$^{\ast}$ & 51.3$^{\ast}$ & 39.1$^{\ast}$ & 86.1$^{\ast}$ & 47.9$^{\ast}$ & 1.1 & 1.07 & 0.63 & 1.6 & 31.18 & 27 & 0.11 & $-$97 \\
+\quad 8 branches & 52.9$^{\ast}$ & 47.4$^{\ast}$ & 35.6$^{\ast}$ & 83.5$^{\ast}$ & 43.7$^{\ast}$ & 0.2 & 0.19 & 0.28 & 1.1 & 47.69 & 24 & 0.07 & $-$98 \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}[flushleft]
+\scriptsize
+\item[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.
+\item[c] Removing the residual branch of a block with an identity shortcut is removing the block, so 1--4 branches are the models of 1--4 blocks; 5--8 also remove downsampling blocks (their 1$\times$1 shortcut is kept).
+\item[e] Pruning + INT8: seed 42 only, run after the first test evaluation, settings fixed beforehand (evaluation/test\_protocol.md, addendum). In Table~\ref{tab:compression-comparison}: the pruning setting chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every combination is in the detail tables.
+\end{tablenotes}
+\end{threeparttable}
+\end{sidewaystable}
+
+% ---------------------------------------------------------------- Table: tab:detail-lowrank
+\begin{sidewaystable}
+\centering
+\caption{Detail: Low-rank factorization: every target, alone and with INT8. Test split; same columns and notes as Table~\ref{tab:compression-comparison}.}
+\label{tab:detail-lowrank}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{threeparttable}
+\begin{tabular}{@{}lccccccccccccc@{}}
+\toprule
+ & \multicolumn{5}{c}{\textbf{Performance} (\%, macro-averaged)} & \multicolumn{8}{c}{\textbf{Efficiency} (CPU, batch 1) and \textbf{energy} (estimated)} \\
+\cmidrule(lr){2-6} \cmidrule(l){7-14}
+\textbf{Model} & \makecell{Acc.\,$\uparrow$} & \makecell{Bal.\\Acc.\,$\uparrow$} & \makecell{F1\,$\uparrow$} & \makecell{AUC\,$\uparrow$} & \makecell{Mel.\\Rec.\,$\uparrow$} & \makecell{Size\\(MB)\,$\downarrow$} & \makecell{Params\\(M)\,$\downarrow$} & \makecell{GFLOPs\,$\downarrow$} & \makecell{Latency\\1T (ms)\,$\downarrow$} & \makecell{Speed-up\\1T ($\times$)\,$\uparrow$} & \makecell{Peak\\RAM (MB)\,$\downarrow$} & \makecell{Energy\\(Wh/1k)\,$\downarrow$} & \makecell{$\Delta$Energy\\(\%)\,$\downarrow$} \\
+\midrule
+\rowcolor{gray!12} FP32 baseline (ResNet-18) & 81.8 & 73.4 & 72.4 & 96.3 & 64.7 & 44.8 & 11.18 & 3.64 & 50.7 & 1.00 & 77 & 3.37 & 0 \\
+\quad FP32 control (baseline + 10 ep.)$^{\dagger}$ & 80.8 & 72.7 & 70.0 & 96.0 & 62.1 & 44.8 & 11.18 & 3.64 & 50.8 & 1.00 & 77 & 3.34 & $-$2 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Spatial SVD of the block convs, after fine-tuning}} \\
+\quad 1.25$\times$ fewer MACs & 79.8$^{\ast}$ & 74.2 & 70.2 & 95.2$^{\ast}$ & 60.5 & 35.9 & 8.95 & 2.97 & 44.7 & 1.14 & 71 & 2.94 & $-$12 \\
+\quad 1.5$\times$ fewer MACs & 80.6 & 71.5 & 68.9$^{\ast}$ & 96.1 & 61.7 & 30.1 & 7.51 & 2.53 & 45.4 & 1.12 & 68 & 2.70 & $-$20 \\
+\quad 2$\times$ fewer MACs$^{\dagger}$ & 81.5 & 73.1 & 72.2 & 95.8 & 66.9 & 21.5 & 5.35 & 1.95 & 36.4 & 1.39 & 59 & 2.50 & $-$25 \\
+\quad 3$\times$ fewer MACs & 73.8$^{\ast}$ & 68.7$^{\ast}$ & 62.7$^{\ast}$ & 94.5$^{\ast}$ & 71.3$^{\ast}$ & 14.1 & 3.49 & 1.40 & 30.5 & 1.67 & 52 & 2.16 & $-$36 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Tucker-2 of the block convs, after fine-tuning$^{d}$}} \\
+\quad 2$\times$ fewer MACs$^{\dagger}$ & 80.0 & 73.2 & 69.9 & 96.2 & 67.1 & 19.3 & 4.78 & 1.94 & 32.6 & 1.56 & 57 & 2.54 & $-$24 \\
+\quad 3$\times$ fewer MACs & 79.3$^{\ast}$ & 74.7 & 70.2 & 95.7$^{\ast}$ & 71.3$^{\ast}$ & 12.4 & 3.07 & 1.40 & 27.4 & 1.85 & 51 & 2.27 & $-$32 \\
+\addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Combined with INT8 (W8A8)}} \\
+\quad SVD 2$\times$ + static PTQ (final model)$^{\dagger}$ & 80.2 & 73.9 & 71.4 & 95.6$^{\ast}$ & 65.3 & 5.6 & 5.35 & 1.95 & 5.1 & 10.07 & 47 & 0.32 & $-$90 \\
+\quad SVD 2$\times$ + QAT$^{\dagger}$ & 81.1 & 71.2 & 71.7 & 95.7$^{\ast}$ & 63.1 & 5.6 & 5.35 & 1.95 & 5.1 & 10.06 & 47 & 0.32 & $-$90 \\
+\quad Tucker-2 2$\times$ + static PTQ$^{d}$$^{\dagger}$ & 53.5$^{\ast}$ & 54.9$^{\ast}$ & 46.6$^{\ast}$ & 87.8$^{\ast}$ & 49.3 & 5.0 & 4.78 & 1.94 & 5.5 & 9.27 & 51 & 0.33 & $-$90 \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}[flushleft]
+\scriptsize
+\item[d] Tucker-2 was run after the first test evaluation, settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum).
+\end{tablenotes}
+\end{threeparttable}
+\end{sidewaystable}
+
+% ---------------------------------------------------------------- Table: pruning x INT8
+\begin{table}[htbp]
+\centering
+\caption{Pruning combined with INT8 quantization: every pruning setting (seed 42), alone and followed by weight-only INT8, static PTQ or QAT. Macro F1 (\%) on validation (V) and test (T); $^{\ast}$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$). Speed-up at 1 thread against the FP32 model of the same session (INT8: static PTQ; QAT is within 1\%). FP32 baseline: 71.0 (V) / 72.4 (T); static PTQ alone: 70.7 / 72.6, 7.5$\times$, 11.3\,MB. Run after the test evaluation of the other models, settings fixed beforehand.}
+\label{tab:pruned-int8}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccccccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Pruned FP32} & \multicolumn{2}{c}{+ weight-only} & \multicolumn{2}{c}{+ static PTQ} & \multicolumn{2}{c}{+ QAT} & \multicolumn{2}{c}{Speed-up 1T} & Size \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9} \cmidrule(lr){10-11}
+Setting & V & T & V & T & V & T & V & T & FP32 & INT8 & INT8 (MB) \\
+\midrule
+\addlinespace[2pt]\multicolumn{12}{@{}l}{\textit{Unstructured pruning}} \\
+\quad 30\% zeroed & 72.4 & 70.4 & 72.9 & 71.3 & 70.9 & 70.3 & 71.8 & 71.3 & 1.00 & 7.5 & 11.3 \\
+\quad 50\% zeroed & 72.8 & 69.4 & 74.1 & 68.9 & 71.5 & 68.3$^{\ast}$ & 71.4 & 71.0 & 1.00 & 7.4 & 11.3 \\
+\quad 70\% zeroed & 75.5$^{\ast}$ & 71.5 & 74.4 & 72.1 & 74.9$^{\ast}$ & 71.2 & 71.9 & 70.8 & 1.00 & 7.5 & 11.3 \\
+\quad 90\% zeroed & 71.0 & 64.8$^{\ast}$ & 70.4 & 64.6$^{\ast}$ & 70.0 & 65.2$^{\ast}$ & 69.0 & 66.6$^{\ast}$ & 1.00 & 7.5 & 11.3 \\
+\addlinespace[2pt]\multicolumn{12}{@{}l}{\textit{Filter pruning}} \\
+\quad 10\% of filters & 70.3 & 68.5$^{\ast}$ & 69.3 & 67.1$^{\ast}$ & 70.5 & 67.7$^{\ast}$ & 69.6 & 68.8$^{\ast}$ & 1.07 & 7.7 & 9.2 \\
+\quad 20\% of filters & 67.3 & 66.7$^{\ast}$ & 66.8$^{\ast}$ & 66.6$^{\ast}$ & 66.2$^{\ast}$ & 67.0$^{\ast}$ & 66.6$^{\ast}$ & 67.6$^{\ast}$ & 1.18 & 8.7 & 7.3 \\
+\quad 30\% of filters & 63.2$^{\ast}$ & 62.1$^{\ast}$ & 63.9$^{\ast}$ & 62.0$^{\ast}$ & 63.3$^{\ast}$ & 62.3$^{\ast}$ & 64.5$^{\ast}$ & 62.6$^{\ast}$ & 1.38 & 10.1 & 5.6 \\
+\quad 40\% of filters & 60.7$^{\ast}$ & 60.7$^{\ast}$ & 58.6$^{\ast}$ & 59.4$^{\ast}$ & 59.3$^{\ast}$ & 59.6$^{\ast}$ & 59.8$^{\ast}$ & 60.3$^{\ast}$ & 1.60 & 11.5 & 4.2 \\
+\addlinespace[2pt]\multicolumn{12}{@{}l}{\textit{Whole-block pruning}} \\
+\quad 1 block & 71.1 & 71.6 & 71.4 & 71.3 & 71.1 & 71.5 & 72.4 & 72.1 & 1.15 & 8.4 & 11.0 \\
+\quad 2 blocks & 71.2 & 67.2$^{\ast}$ & 70.5 & 66.5$^{\ast}$ & 71.1 & 66.2$^{\ast}$ & 71.3 & 68.7$^{\ast}$ & 1.30 & 9.7 & 10.9 \\
+\quad 3 blocks & 67.8 & 64.1$^{\ast}$ & 67.9 & 64.5$^{\ast}$ & 67.2$^{\ast}$ & 64.5$^{\ast}$ & 67.6$^{\ast}$ & 66.6$^{\ast}$ & 1.50 & 11.2 & 9.8 \\
+\quad 4 blocks & 62.7$^{\ast}$ & 58.5$^{\ast}$ & 61.1$^{\ast}$ & 57.5$^{\ast}$ & 61.1$^{\ast}$ & 57.5$^{\ast}$ & 64.2$^{\ast}$ & 59.1$^{\ast}$ & 1.90 & 13.7 & 5.0 \\
+\quad 5 blocks & 54.8$^{\ast}$ & 56.7$^{\ast}$ & 53.3$^{\ast}$ & 54.9$^{\ast}$ & 53.4$^{\ast}$ & 55.4$^{\ast}$ & 55.0$^{\ast}$ & 57.3$^{\ast}$ & 2.31 & 17.7 & 4.9 \\
+\addlinespace[2pt]\multicolumn{12}{@{}l}{\textit{Residual-branch pruning}} \\
+\quad 5 branches & 50.8$^{\ast}$ & 51.0$^{\ast}$ & 50.1$^{\ast}$ & 50.4$^{\ast}$ & 50.3$^{\ast}$ & 50.0$^{\ast}$ & 50.3$^{\ast}$ & 49.8$^{\ast}$ & 2.04 & 17.0 & 1.5 \\
+\quad 6 branches & 42.3$^{\ast}$ & 42.1$^{\ast}$ & 41.7$^{\ast}$ & 42.3$^{\ast}$ & 41.4$^{\ast}$ & 42.9$^{\ast}$ & 42.6$^{\ast}$ & 42.8$^{\ast}$ & 2.40 & 21.0 & 1.2 \\
+\quad 7 branches & 37.1$^{\ast}$ & 40.8$^{\ast}$ & 37.8$^{\ast}$ & 41.6$^{\ast}$ & 36.8$^{\ast}$ & 39.8$^{\ast}$ & 34.3$^{\ast}$ & 39.1$^{\ast}$ & 3.26 & 31.1 & 1.1 \\
+\quad 8 branches & 32.7$^{\ast}$ & 36.8$^{\ast}$ & 32.4$^{\ast}$ & 36.5$^{\ast}$ & 32.3$^{\ast}$ & 36.4$^{\ast}$ & 30.3$^{\ast}$ & 35.6$^{\ast}$ & 4.34 & 48.1 & 0.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 % ---------------------------------------------------------------- Table: seed robustness
 \begin{table}[htbp]

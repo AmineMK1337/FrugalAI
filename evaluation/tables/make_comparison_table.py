@@ -1,12 +1,14 @@
 """Build the paper-style LaTeX tables: baseline vs quantization vs pruning of the fine-tuned ResNet-18.
 
 Reads only result files already in the repo and writes, next to this script:
-  comparison_table.tex  -- five tables, \\input-able:
+  comparison_table.tex  -- seven tables, \\input-able:
       1 training / fine-tuning set-up        (tab:setup)
       2 what every model variant is          (tab:variants)
-      3 main comparison after fine-tuning    (tab:compression-comparison)
-      4 pruning before vs after fine-tuning  (tab:before-after)
-      5 seed robustness                      (tab:seed-robustness)
+      3 every model, validation vs test      (tab:val-test)
+      4 main comparison after fine-tuning    (tab:compression-comparison)
+      5 pruning x INT8, every setting         (tab:pruned-int8)
+      6 pruning before vs after fine-tuning  (tab:before-after, validation only)
+      7 seed robustness                      (tab:seed-robustness)
   preview.tex           -- minimal document that \\inputs the tables (compile it to get the PDF)
 
 Models run with several seeds (control, filter 10 %, unstructured 70 %: seeds 42/1/2; static PTQ: three
@@ -45,7 +47,18 @@ SRC = {
     "LS": ROOT / "low_rank/spatial_svd/results/evaluation_seeds",  # spatial SVD 2x, seeds 1, 2
     "I": ROOT / "low_rank/spatial_svd/results/evaluation_int8",  # spatial SVD 2x + INT8 PTQ / QAT, seeds 42, 1, 2
     "T": ROOT / "low_rank/tucker2/results/evaluation",  # Tucker-2 2x (seeds 42, 1, 2) + PTQ, 3x (seed 42)
+    # pruned models (seed 42) + INT8 weight-only / static PTQ / QAT, one session per pruning method
+    "PU": ROOT / "pruning/quantized/results/evaluation_unstructured",
+    "PF": ROOT / "pruning/quantized/results/evaluation_filter",
+    "PB": ROOT / "pruning/quantized/results/evaluation_blocks",
+    "PR": ROOT / "pruning/quantized/results/evaluation_branches",
 }
+PRUNED_QUANT = [  # (title, FP32 session, INT8 session, [(label, run)])
+    ("Unstructured pruning", "U", "PU", [(f"{x}\\% zeroed", f"sparse{x}_seed42") for x in (30, 50, 70, 90)]),
+    ("Filter pruning", "F", "PF", [(f"{x}\\% of filters", f"pruned{x}_seed42") for x in (10, 20, 30, 40)]),
+    ("Whole-block pruning", "B", "PB", [(f"{k} block{'s' if k > 1 else ''}", f"blocks{k}_seed42") for k in range(1, 6)]),
+    ("Residual-branch pruning", "R", "PR", [(f"{k} branches", f"branches{k}_seed42") for k in range(5, 9)]),
+]
 SRC_BY_SPLIT = {"validation": SRC, "test": {k: v.with_name(v.name + "_test") for k, v in SRC.items()}}
 SRC = SRC_BY_SPLIT[SPLIT]
 SVD_TARGETS = [(125, "1.25"), (150, "1.5"), (200, "2"), (300, "3")]
@@ -299,12 +312,16 @@ def table_variants():
          "above, starting from the PTQ ranges.", "PTQ: no; QAT: 10 ep."),
         ("Tucker-2 2$\\times$ + INT8", "The fine-tuned Tucker-2 2$\\times$ model, then static PTQ (W8A8).",
          "Same recipe and calibration images as SVD 2$\\times$ + static PTQ, no training.", "No"),
+        ("Pruning + INT8", "Each fine-tuned pruned model (every setting, seed 42), then weight-only INT8, static PTQ "
+         "or QAT.", "Exactly the recipes above (same calibration images); a removed downsampling branch is fused into "
+         "one Conv-ReLU. Unstructured: zeros kept in INT8 (and during QAT). Table~\\ref{tab:pruned-int8}.",
+         "PTQ: no; QAT: 10 ep."),
     ]
     out = ["% ---------------------------------------------------------------- Table: variants",
            "\\begin{table}[htbp]", "\\centering",
            "\\caption{What each model in the result tables is. \\emph{Retrained}: epochs of training after "
            "compression (recipe in Table~\\ref{tab:setup}).}",
-           "\\label{tab:variants}", "\\small", "\\renewcommand{\\arraystretch}{1.18}",
+           "\\label{tab:variants}", "\\footnotesize", "\\renewcommand{\\arraystretch}{1.1}",
            "\\begin{tabularx}{\\linewidth}{@{}>{\\raggedright\\arraybackslash}p{2.5cm}"
            ">{\\raggedright\\arraybackslash}p{4.1cm}L>{\\centering\\arraybackslash}p{1.45cm}@{}}",
            "\\toprule",
@@ -372,6 +389,11 @@ def make_groups(test):
         ("+ QAT", Model("I", names=[f"svd200_seed{s}_qat" for s in SEEDS]), "method")]),
     ("Combined: Tucker-2 2$\\times$ + INT8 (W8A8)$^{d}$", [
         ("+ static PTQ", Model("T", names=[f"tucker200_seed{s}_ptq" for s in SEEDS]), "method")]),
+    ("Combined: pruning (chosen setting, seed 42) + INT8 (W8A8)$^{e}$", [
+        (f"{label} + {q}", Model(sess, f"{run}_{suffix}"), "method")
+        for label, sess, run in (("70\\% zeroed", "PU", "sparse70_seed42"), ("10\\% of filters", "PF", "pruned10_seed42"),
+                                 ("2 blocks", "PB", "blocks2_seed42"))
+        for q, suffix in (("static PTQ", "ptq"), ("QAT", "qat"))]),
     ]
 
 
@@ -396,65 +418,181 @@ VT_EFF = [("speedup_vs_fp32_1t", "Speed-\\\\up 1T\\\\($\\times$)", fmt(2)), ("si
 
 
 def table_val_test():
+    """Every model on validation and test, side by side; two pages (quantization + pruning, low rank + combined)."""
     val, test = groups_of_split("validation"), groups_of_split("test")
+    split = next(i for i, (title, _) in enumerate(val) if title and title.startswith("Low-rank"))
+    parts = [(val[:split], test[:split]), (val[:1] + val[split:], test[:1] + test[split:])]
     ncol = 1 + 2 * len(VT_PERF) + len(VT_EFF)
     out = []
     w = out.append
     w("% ---------------------------------------------------------------- Table: validation vs test")
-    w("\\begin{sidewaystable}")
-    w("\\centering")
-    w("\\caption{Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test "
-      "split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \\%. "
-      f"$^{{\\ast}}$: significant vs.\\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same "
-      f"direction). {AVG}: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, "
-      "$\\Delta$Energy: CPU, independent of the images. $^{d}$: Tucker-2, run after the test evaluation of the "
-      "other models with its settings fixed on validation beforehand; it does not replace the final model.}")
-    w("\\label{tab:val-test}")
-    w("\\scriptsize")
-    w("\\setlength{\\tabcolsep}{2.0pt}")
-    w("\\renewcommand{\\arraystretch}{1.1}")
-    w("\\begin{tabular}{l " + " ".join(["cc"] * len(VT_PERF)) + " " + "c" * len(VT_EFF) + "}")
-    w("\\toprule")
-    w(" & " + " & ".join(f"\\multicolumn{{2}}{{c}}{{\\makecell{{{h}\\,$\\uparrow$}}}}" for _, h in VT_PERF)
-      + " & " * len(VT_EFF) + " \\\\")
-    w(" ".join(f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(VT_PERF))))
-    w("\\makecell[l]{\\textbf{Model}} & " + " & ".join(["V & T"] * len(VT_PERF)) + " & "
-      + " & ".join(f"\\makecell{{{h}}}" for _, h, _ in VT_EFF) + " \\\\")
-    w("\\midrule")
-    for (title, items_v), (_, items_t) in zip(val, test):
-        if title:
-            w("\\addlinespace[2pt]")
-            w(f"\\multicolumn{{{ncol}}}{{l}}{{\\textit{{{title}}}}} \\\\")
-        for (lab, mv, kind), (_, mt, _) in zip(items_v, items_t):
-            label = ("" if kind == "base" else "\\quad ") + lab + (AVG if mv.averaged else "")
-            cells = [label]
-            for key, _ in VT_PERF:
-                for m in (mv, mt):
-                    text = pct(m.row[key])
-                    if kind != "base" and m.significant(key):
-                        text += "$^{\\ast}$"
-                    cells.append(text)
-            cells += [f(mv.row[key]) for key, _, f in VT_EFF]
-            w(("\\rowcolor{gray!12} " if kind == "base" else "") + " & ".join(cells) + " \\\\")
-    w("\\bottomrule")
-    w("\\end{tabular}")
-    w("\\end{sidewaystable}")
-    w("")
+    for n, (val_part, test_part) in enumerate(parts):
+        w("\\begin{sidewaystable}")
+        w("\\centering")
+        if n == 0:
+            w("\\caption{Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out "
+              "test split (T, $n=1{,}502$, scored after the choices were frozen), in \\%. Part 1 of 2: quantization "
+              f"and pruning. $^{{\\ast}}$: significant vs.\\ FP32 on that split (paired bootstrap, $p<0.05$; averaged "
+              f"rows: all runs, same direction). {AVG}: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on "
+              "T). Speed-up, size, $\\Delta$Energy: CPU, independent of the images. $^{a}$--$^{c}$: notes of "
+              "Table~\\ref{tab:compression-comparison}.}")
+            w("\\label{tab:val-test}")
+        else:
+            w("\\addtocounter{table}{-1}")
+            w("\\caption{(continued) Part 2 of 2: low-rank factorization and combined methods; same columns and "
+              "notation as part 1. $^{d}$: Tucker-2 and $^{e}$: pruning + INT8 (seed 42), run after the first test "
+              "evaluation with their settings fixed on validation beforehand (evaluation/test\\_protocol.md); "
+              "they do not replace the final model.}")
+        w("\\footnotesize")
+        w("\\setlength{\\tabcolsep}{3.5pt}")
+        w("\\renewcommand{\\arraystretch}{1.08}")
+        w("\\begin{tabular}{@{}l " + " ".join(["cc"] * len(VT_PERF)) + " " + "c" * len(VT_EFF) + "@{}}")
+        w("\\toprule")
+        w(" & " + " & ".join(f"\\multicolumn{{2}}{{c}}{{\\makecell{{{h}\\,$\\uparrow$}}}}" for _, h in VT_PERF)
+          + " & " * len(VT_EFF) + " \\\\")
+        w(" ".join(f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(VT_PERF))))
+        w("\\makecell[l]{\\textbf{Model}} & " + " & ".join(["V & T"] * len(VT_PERF)) + " & "
+          + " & ".join(f"\\makecell{{{h}}}" for _, h, _ in VT_EFF) + " \\\\")
+        w("\\midrule")
+        for (title, items_v), (_, items_t) in zip(val_part, test_part):
+            if title:
+                w("\\addlinespace[2pt]")
+                w(f"\\multicolumn{{{ncol}}}{{@{{}}l}}{{\\textit{{{title}}}}} \\\\")
+            for (lab, mv, kind), (_, mt, _) in zip(items_v, items_t):
+                label = ("" if kind == "base" else "\\quad ") + lab + (AVG if mv.averaged else "")
+                cells = [label]
+                for key, _ in VT_PERF:
+                    for m in (mv, mt):
+                        text = pct(m.row[key])
+                        if kind != "base" and m.significant(key):
+                            text += "$^{\\ast}$"
+                        cells.append(text)
+                cells += [f(mv.row[key]) for key, _, f in VT_EFF]
+                w(("\\rowcolor{gray!12} " if kind == "base" else "") + " & ".join(cells) + " \\\\")
+        w("\\bottomrule")
+        w("\\end{tabular}")
+        w("\\end{sidewaystable}")
+        w("")
     return out
 
 
-def table_main():
-    methods = [m for _, items in GROUPS for _, m, kind in items if kind == "method"]
+# ================================================================ Table 4 (main) and the detail tables 5-10
+# Main table: one row per method at its chosen setting, 13 columns. Detail tables: every setting of one family,
+# same columns. Columns left out here (precision, specificity, compression ratio, 4-thread latency and throughput,
+# CO2e) follow the ones kept; every model with every column is in the CSV files of each evaluation session.
+SHORT_PERF = [("accuracy", "Acc.", "max"), ("balanced_accuracy", "Bal.\\\\Acc.", "max"), ("f1_macro", "F1", "max"),
+              ("auc_macro", "AUC", "max"), ("melanoma_recall", "Mel.\\\\Rec.", "max")]
+SHORT_EFF = [("size_mb", "Size\\\\(MB)", "min", fmt(1)),
+             ("params", "Params\\\\(M)", "min", lambda x: f"{float(x) / 1e6:.2f}"),
+             ("gflops", "GFLOPs", "min", fmt(2)),
+             ("latency_median_ms_1t", "Latency\\\\1T (ms)", "min", fmt(1)),
+             ("speedup_vs_fp32_1t", "Speed-up\\\\1T ($\\times$)", "max", fmt(2)),
+             ("peak_memory_mb_1t", "Peak\\\\RAM (MB)", "min", fmt(0)),
+             ("energy_wh_per_1000", "Energy\\\\(Wh/1k)", "min", fmt(2)),
+             ("energy_wh_per_1000_change_vs_fp32_pct", "$\\Delta$Energy\\\\(\\%)", "min", signed)]
+SHORT_COLUMNS = ([(k, h, d, pct, True) for k, h, d in SHORT_PERF]
+                 + [(k, h, d, f, False) for k, h, d, f in SHORT_EFF])
+SHORT_NCOL = 1 + len(SHORT_COLUMNS)
+REFERENCE_ROWS = lambda: [("FP32 baseline (ResNet-18)", Model("Q", "fp32"), "base"),
+                          ("FP32 control (baseline + 10 ep.)", Model("F", "control", multi=True), "ref")]
+
+
+def main_groups():
+    """One row per method, at the setting chosen on validation (evaluation/test_protocol.md)."""
+    return [
+        (None, REFERENCE_ROWS()),
+        ("Quantization (INT8), no training except QAT", [
+            ("Weight-only, per-channel$^{a}$", Model("Q", "weight_only_per_channel"), "method"),
+            ("Static PTQ (W8A8)", Model("Q", "ptq_static", ptq=not TEST), "method"),
+            ("QAT (W8A8)", Model("QS", names=QAT_RUNS), "method")]),
+        ("Pruning, after fine-tuning", [
+            ("Unstructured, 70\\% of weights zeroed$^{b}$", Model("U", "sparse70", multi=True), "method"),
+            ("Filter, 10\\% of filters removed", Model("F", "pruned10", multi=True), "method"),
+            ("Whole-block, 2 blocks removed$^{c}$", Model(pairs=block_runs(2)), "method")]),
+        ("Low-rank factorization, after fine-tuning", [
+            ("Spatial SVD, 2$\\times$ fewer MACs", svd_model(200), "method"),
+            ("Tucker-2, 2$\\times$ fewer MACs$^{d}$", tucker_model(200), "method")]),
+        ("Combined with INT8 (W8A8)", [
+            ("\\textbf{Spatial SVD 2$\\times$ + static PTQ (final model)}",
+             Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
+            ("Spatial SVD 2$\\times$ + QAT", Model("I", names=[f"svd200_seed{s}_qat" for s in SEEDS]), "method"),
+            ("Tucker-2 2$\\times$ + static PTQ$^{d}$", Model("T", names=[f"tucker200_seed{s}_ptq" for s in SEEDS]),
+             "method"),
+            ("Unstructured 70\\% + static PTQ$^{e}$", Model("PU", "sparse70_seed42_ptq"), "method"),
+            ("Filter 10\\% + static PTQ$^{e}$", Model("PF", "pruned10_seed42_ptq"), "method"),
+            ("2 blocks + QAT$^{e}$", Model("PB", "blocks2_seed42_qat"), "method")]),
+    ]
+
+
+def detail_groups():
+    """(title, label, groups) of the detail tables: every setting of one family."""
+    pruned_quant = {}
+    for title, fsess, qsess, items in PRUNED_QUANT:
+        fp32 = []
+        for label, run in items:
+            base = run.rsplit("_seed", 1)[0]
+            if base == "sparse70":
+                model = Model("U", "sparse70", multi=True)
+            elif base == "pruned10":
+                model = Model("F", "pruned10", multi=True)
+            elif fsess in ("B", "R"):
+                k = int(base.removeprefix("blocks").removeprefix("branches"))
+                model = Model(pairs=(block_runs if fsess == "B" else branch_runs)(k))
+            else:
+                model = Model(fsess, run)
+            fp32.append((label, model, "method"))
+        groups = [(None, REFERENCE_ROWS()), ("Pruned, FP32 (after fine-tuning)", fp32)]
+        for q, suffix in (("+ weight-only INT8 (per-channel)$^{a}$", "wo"), ("+ static PTQ (W8A8)", "ptq"),
+                          ("+ QAT (W8A8)", "qat")):
+            groups.append((f"{q}$^{{e}}$ (seed 42)", [(label, Model(qsess, f"{run}_{suffix}"), "method")
+                                                    for label, run in items]))
+        pruned_quant[fsess] = groups
+    return [
+        ("Quantization (INT8): every method", "tab:detail-quant", [
+            (None, REFERENCE_ROWS()[:1]),
+            ("Post-training (no training)", [
+                ("Weight-only, per-tensor$^{a}$", Model("Q", "weight_only_per_tensor"), "method"),
+                ("Weight-only, per-channel$^{a}$", Model("Q", "weight_only_per_channel"), "method"),
+                ("Static PTQ (W8A8)", Model("Q", "ptq_static", ptq=not TEST), "method")]),
+            ("Quantization-aware training (10 epochs)", [
+                ("QAT (W8A8)", Model("QS", names=QAT_RUNS), "method")])]),
+        ("Unstructured pruning (weights zeroed$^{b}$): every sparsity, alone and with INT8", "tab:detail-unstructured",
+         pruned_quant["U"]),
+        ("Filter pruning (filters removed): every ratio, alone and with INT8", "tab:detail-filter", pruned_quant["F"]),
+        ("Whole-block pruning (residual blocks removed, in the order " + ", ".join(
+            f"\\texttt{{{b}}}" for b in BLOCK_ORDER) + "): every depth, alone and with INT8",
+         "tab:detail-blocks", pruned_quant["B"]),
+        ("Residual-branch pruning (branch removed, shortcut kept$^{c}$): 5--8 branches, alone and with INT8",
+         "tab:detail-branches", pruned_quant["R"]),
+        ("Low-rank factorization: every target, alone and with INT8", "tab:detail-lowrank", [
+            (None, REFERENCE_ROWS()),
+            ("Spatial SVD of the block convs, after fine-tuning", [
+                (f"{label}$\\times$ fewer MACs", svd_model(t), "method") for t, label in SVD_TARGETS]),
+            ("Tucker-2 of the block convs, after fine-tuning$^{d}$", [
+                (f"{label}$\\times$ fewer MACs", tucker_model(t), "method") for t, label in ((200, "2"), (300, "3"))]),
+            ("Combined with INT8 (W8A8)", [
+                ("SVD 2$\\times$ + static PTQ (final model)", Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]),
+                 "method"),
+                ("SVD 2$\\times$ + QAT", Model("I", names=[f"svd200_seed{s}_qat" for s in SEEDS]), "method"),
+                ("Tucker-2 2$\\times$ + static PTQ$^{d}$",
+                 Model("T", names=[f"tucker200_seed{s}_ptq" for s in SEEDS]), "method")])]),
+    ]
+
+
+def metric_table(caption, label, groups, notes, bold=False):
+    """One landscape table with SHORT_COLUMNS. bold: best method value per column in bold."""
     best = {}
-    for key, _, direction, f, _ in COLUMNS:
-        values = [f(m.row[key]) for m in methods]
-        nums = [float(v.replace("$", "")) for v in values]  # "$-$12" -> "-12"
-        target = max(nums) if direction == "max" else min(nums)
-        best[key] = {v for v, n in zip(values, nums) if n == target}
+    if bold:
+        methods = [m for _, items in groups for _, m, kind in items if kind == "method"]
+        for key, _, direction, f, _ in SHORT_COLUMNS:
+            values = [f(m.row[key]) for m in methods]
+            nums = [float(v.replace("$", "")) for v in values]  # "$-$12" -> "-12"
+            target = max(nums) if direction == "max" else min(nums)
+            best[key] = {v for v, n in zip(values, nums) if n == target}
 
     def cell(model, kind, key, f, is_perf):
         text = f(model.row[key])
-        if kind == "method" and text in best[key]:
+        if kind == "method" and text in best.get(key, ()):
             text = f"\\textbf{{{text}}}"
         if is_perf and kind != "base" and model.significant(key):
             text += "$^{\\ast}$"
@@ -462,88 +600,96 @@ def table_main():
 
     out = []
     w = out.append
-    w("% ---------------------------------------------------------------- Table: main comparison")
+    w(f"% ---------------------------------------------------------------- Table: {label}")
     w("\\begin{sidewaystable}")
     w("\\centering")
-    w("\\caption{Baseline vs.\\ quantization vs.\\ pruning vs.\\ low-rank factorization (pruned and factorized models after fine-tuning). ResNet-18 on "
-      f"HAM10000, {'held-out test' if TEST else 'validation'} split ($n={N_IMAGES}$); every model is evaluated the same way: CPU (Intel Xeon Gold 6348), "
-      "BatchNorm fused, TorchScript. Each model is described in Table~\\ref{tab:variants}; the \\emph{control} is "
-      "the baseline fine-tuned for 10 more epochs without compression. "
-      "$\\uparrow$/$\\downarrow$: higher/lower is better. \\textbf{Bold}: best compressed model in the column. "
-      f"$^{{\\ast}}$: significant change vs.\\ the baseline, up or down (paired bootstrap, $p<0.05$). "
-      f"{AVG}: mean of 3 runs (seeds 42, 1, 2{'' if TEST else '; static PTQ: 3 calibration sets'}); "
-      "other rows: seed 42.}")
-    w("\\label{tab:compression-comparison}")
-    w("\\scriptsize")
-    w("\\setlength{\\tabcolsep}{2.2pt}")
-    w("\\renewcommand{\\arraystretch}{1.12}")
+    w(f"\\caption{{{caption}}}")
+    w(f"\\label{{{label}}}")
+    w("\\footnotesize")
+    w("\\setlength{\\tabcolsep}{4pt}")
+    w("\\renewcommand{\\arraystretch}{1.15}")
     w("\\begin{threeparttable}")
-    w("\\begin{tabular}{l " + "c" * len(PERF) + " " + "c" * len(EFF) + " " + "c" * len(ENV) + "}")
+    w("\\begin{tabular}{@{}l" + "c" * len(SHORT_PERF) + "c" * len(SHORT_EFF) + "@{}}")
     w("\\toprule")
-    a, b = 2, 1 + len(PERF)
-    c, d = b + 1, b + len(EFF)
-    e, g = d + 1, d + len(ENV)
-    w(f" & \\multicolumn{{{len(PERF)}}}{{c}}{{\\textbf{{Performance}} (\\%, macro-averaged)}}"
-      f" & \\multicolumn{{{len(EFF)}}}{{c}}{{\\textbf{{Efficiency}} (CPU inference)}}"
-      f" & \\multicolumn{{{len(ENV)}}}{{c}}{{\\textbf{{Environment}} (estimated)}} \\\\")
-    w(f"\\cmidrule(lr){{{a}-{b}}} \\cmidrule(lr){{{c}-{d}}} \\cmidrule(lr){{{e}-{g}}}")
-    heads = ["\\makecell[l]{\\textbf{Model}}"]
-    for key, h, direction, _, _ in COLUMNS:
-        heads.append(f"\\makecell{{{h}\\,{ARROW[direction]}}}")
+    a, b = 2, 1 + len(SHORT_PERF)
+    w(f" & \\multicolumn{{{len(SHORT_PERF)}}}{{c}}{{\\textbf{{Performance}} (\\%, macro-averaged)}}"
+      f" & \\multicolumn{{{len(SHORT_EFF)}}}{{c}}{{\\textbf{{Efficiency}} (CPU, batch 1) and \\textbf{{energy}} "
+      "(estimated)} \\\\")
+    w(f"\\cmidrule(lr){{{a}-{b}}} \\cmidrule(l){{{b + 1}-{SHORT_NCOL}}}")
+    heads = ["\\textbf{Model}"] + [f"\\makecell{{{h}\\,{ARROW[d]}}}" for _, h, d, _, _ in SHORT_COLUMNS]
     w(" & ".join(heads) + " \\\\")
     w("\\midrule")
-    for title, items in GROUPS:
+    for title, items in groups:
         if title:
-            w("\\addlinespace[2pt]")
-            w(f"\\multicolumn{{{NCOL}}}{{l}}{{\\textit{{{title}}}}} \\\\")
+            w("\\addlinespace[3pt]")
+            w(f"\\multicolumn{{{SHORT_NCOL}}}{{@{{}}l}}{{\\textit{{{title}}}}} \\\\")
         for lab, model, kind in items:
-            label = ("" if kind == "base" else "\\quad ") + lab + (AVG if model.averaged else "")
-            cells = [label] + [cell(model, kind, key, f, is_perf) for key, _, _, f, is_perf in COLUMNS]
+            text = ("" if kind == "base" else "\\quad ") + lab + (AVG if model.averaged else "")
+            cells = [text] + [cell(model, kind, key, f, is_perf) for key, _, _, f, is_perf in SHORT_COLUMNS]
             w(("\\rowcolor{gray!12} " if kind == "base" else "") + " & ".join(cells) + " \\\\")
     w("\\bottomrule")
     w("\\end{tabular}")
-
-    nz = {s: float(get("U", f"sparse{s}_seed42")["params_nonzero"]) / 1e6 for s in (30, 50, 70, 90)}
-    gz = {s: float(get("U", f"sparse{s}_seed42")["state_dict_gzip_mb"]) for s in (30, 50, 70, 90)}
-    gz_fp32 = float(get("U", "fp32")["state_dict_gzip_mb"])
-    lat = sorted(float(DATA[s]["efficiency"]["fp32"]["latency_median_ms_1t"]) for s in SRC)
     w("\\begin{tablenotes}[flushleft]")
     w("\\scriptsize")
-    w("\\item \\textit{How to read.} Bal.\\ Acc.\\ = macro recall; Mel.\\ Rec.\\ = melanoma recall. 95\\% CIs are "
-      "about $\\pm$4 points on macro F1, so 1--2 point differences without $^{\\ast}$ are not meaningful. "
-      f"For averaged rows ({AVG}), $^{{\\ast}}$ means significant in all 3 runs in the same direction; per-run "
-      "spread is in Table~\\ref{tab:seed-robustness}. "
-      + ("Static PTQ: the saved model (calibration seed 42) only." if TEST else
-         "Static PTQ efficiency is measured on the seed-42 model (the 3 calibrations give the same architecture)."))
-    w("\\item \\textit{Speed.} Lat.: batch 1, median of 200 runs (30 warm-up), median of 3 interleaved repeats, at "
-      "1 thread (1T) and 4 threads (4T). Thr.: batch 32. Peak RAM: memory increase while loading and warming up. "
-      "GFLOPs are counted on the FP32 graph for every model (INT8 runs the same operations in INT8). "
-      f"Models were timed in {len(SRC)} sessions and FP32 latency varied from {lat[0]:.1f} to {lat[-1]:.1f}\\,ms between them, "
-      "so speed-up and $\\Delta$Energy are computed against the FP32 model timed in the same session: "
-      "compare those rather than absolute latencies.")
-    w("\\item \\textit{Environment.} Per 1{,}000 images at 1 thread. Energy is a CodeCarbon estimate (no hardware "
-      "power counter; about 250\\,W per active thread assumed), so it follows run time; differences below about "
-      "5\\% are noise. CO$_2$e: Tunisian grid, 564\\,g\\,CO$_2$e/kWh.")
-    w("\\item[a] Weights are INT8 on disk only; they are converted back to FP32 when loaded, so speed and "
-      "energy do not change (by design).")
-    w("\\item[b] Zeros are still stored and computed, hence no gain in size or speed. Non-zero parameters: "
-      + "/".join(f"{nz[s]:.2f}" for s in (30, 50, 70, 90)) + "\\,M; gzip-compressed file: "
-      + "/".join(f"{gz[s]:.1f}" for s in (30, 50, 70, 90)) + f"\\,MB (FP32: {gz_fp32:.1f}\\,MB).")
-    w("\\item[c] With an identity shortcut, removing the branch is exactly removing the block; branches 5--8 add the downsampling blocks, which whole-block pruning cannot remove. Mean of 3 seeds (42, 1, 2).")
-    w("\\item[d] Tucker-2 was run after the test evaluation of the other models, with its settings fixed on "
-      "validation beforehand (evaluation/test\\_protocol.md, addendum). It does not replace the final model.")
-    if TEST:
-        w("\\item[] Every choice (selected epochs, settings, final model) was made on the validation split before the "
-          "test split was loaded (evaluation/test\\_protocol.md); these are the unbiased scores. Performance computed "
-          "on the GPU for FP32 models, on the CPU for INT8 models (identical to the CPU results on validation); speed, "
-          "size and energy are the CPU measurements of the validation sessions, which do not depend on the images.")
-    else:
-        w("\\item[] Pruned models and the control keep the fine-tuning epoch with the best validation macro F1, so "
-          "their scores are slightly optimistic. Held-out test results: comparison\\_table\\_test.pdf.")
+    used = caption + "".join(str(t) + "".join(lab for lab, _, _ in items) for t, items in groups)
+    for note in notes:  # a lettered note only if its marker is used in this table
+        if note.startswith("[]") or f"$^{{{note[1]}}}$" in used:
+            w(f"\\item{note}")
     w("\\end{tablenotes}")
     w("\\end{threeparttable}")
     w("\\end{sidewaystable}")
     w("")
+    return out
+
+
+def table_notes():
+    """Footnotes shared by the main and detail tables."""
+    nz = {s: float(get("U", f"sparse{s}_seed42")["params_nonzero"]) / 1e6 for s in (30, 50, 70, 90)}
+    lat = sorted(float(DATA[s]["efficiency"]["fp32"]["latency_median_ms_1t"]) for s in SRC)
+    split = (f"Held-out test split ($n={N_IMAGES}$): every choice was made on validation before the test split was "
+             "loaded (evaluation/test\\_protocol.md). Performance on the GPU for FP32 models and the CPU for INT8 "
+             "models; speed, size and energy are the CPU measurements of the validation sessions."
+             if TEST else
+             f"Validation split ($n={N_IMAGES}$), used for every choice. Pruned and factorized models keep the "
+             "fine-tuning epoch with the best validation macro F1, so their validation scores are slightly "
+             "optimistic; held-out test results: comparison\\_table\\_test.pdf.")
+    return [
+        f"[] {split} $\\uparrow$/$\\downarrow$: higher/lower is better. $^{{\\ast}}$: significant change vs.\\ the "
+        "baseline, up or down (paired bootstrap, $p<0.05$; 95\\% CIs are about $\\pm$4 points on macro F1, so "
+        f"1--2 point differences without $^{{\\ast}}$ are not meaningful). {AVG}: mean of 3 runs (seeds 42, 1, 2"
+        f"{'' if TEST else '; static PTQ: 3 calibration sets'}), $^{{\\ast}}$ only if significant in all 3 in the "
+        "same direction; other rows: seed 42. Bal.\\ Acc.\\ = macro recall; Mel.\\ Rec.\\ = melanoma recall.",
+        "[] Speed: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript; batch 1, median of 200 runs, median of "
+        f"3 interleaved repeats, 1 thread. FP32 latency varied from {lat[0]:.1f} to {lat[-1]:.1f}\\,ms between the "
+        f"{len(SRC)} timing sessions, so speed-up and $\\Delta$Energy are against the FP32 model timed in the same "
+        "session. GFLOPs are counted on the FP32 graph (INT8 runs the same operations in INT8). Energy: CodeCarbon "
+        "estimate per 1{,}000 images (no power counter; it follows run time); differences below about 5\\% are noise.",
+        "[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.",
+        "[b] Zeros are still stored and computed (dense kernels), so no gain in size or speed. Non-zero parameters: "
+        + "/".join(f"{nz[s]:.2f}" for s in (30, 50, 70, 90)) + "\\,M at 30/50/70/90\\%.",
+        "[c] Removing the residual branch of a block with an identity shortcut is removing the block, so 1--4 "
+        "branches are the models of 1--4 blocks; 5--8 also remove downsampling blocks (their 1$\\times$1 shortcut "
+        "is kept).",
+        "[d] Tucker-2 was run after the first test evaluation, settings fixed on validation beforehand "
+        "(evaluation/test\\_protocol.md, addendum).",
+        "[e] Pruning + INT8: seed 42 only, run after the first test evaluation, settings fixed beforehand "
+        "(evaluation/test\\_protocol.md, addendum). In Table~\\ref{tab:compression-comparison}: the pruning setting "
+        "chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every "
+        "combination is in the detail tables.",
+    ]
+
+
+def table_main():
+    notes = table_notes()
+    caption = ("Effect of each compression method on the baseline, at the setting chosen on validation: ResNet-18 "
+               f"on HAM10000, {'held-out test' if TEST else 'validation'} split. \\textbf{{Bold}}: best compressed "
+               "model in the column. Every setting of every method: detail tables "
+               "\\ref{tab:detail-quant}--\\ref{tab:detail-lowrank}; what each model is: Table~\\ref{tab:variants}.")
+    out = metric_table(caption, "tab:compression-comparison", main_groups(), notes, bold=True)
+    for title, label, groups in detail_groups():
+        out += metric_table(f"Detail: {title}. {'Test' if TEST else 'Validation'} split; same columns and notes as "
+                            "Table~\\ref{tab:compression-comparison}.", label, groups,
+                            [n for n in notes if not n.startswith("[]")])
     return out
 
 
@@ -730,11 +876,62 @@ PREVIEW = r"""\documentclass[10pt]{article}
 """
 
 
+def table_pruned_quant():
+    """Every pruning setting (seed 42) alone and with each INT8 method: macro F1 on validation and test."""
+    val, test = load_split("validation"), load_split("test")
+
+    def row(data, session, model):
+        r = {}
+        for kind in ("performance", "efficiency"):
+            r.update(data[session][kind][model])
+        return r
+
+    def f1(r):
+        p = num(r.get("f1_macro_paired_bootstrap_p"))
+        return pct(r["f1_macro"]) + ("$^{\\ast}$" if p is not None and p < 0.05 else "")
+
+    out = []
+    w = out.append
+    w("% ---------------------------------------------------------------- Table: pruning x INT8")
+    w("\\begin{table}[htbp]")
+    w("\\centering")
+    w("\\caption{Pruning combined with INT8 quantization: every pruning setting (seed 42), alone and followed by "
+      "weight-only INT8, static PTQ or QAT. Macro F1 (\\%) on validation (V) and test (T); $^{\\ast}$: significant "
+      "vs.\\ FP32 on that split (paired bootstrap, $p<0.05$). Speed-up at 1 thread against the FP32 model of the same "
+      "session (INT8: static PTQ; QAT is within 1\\%). FP32 baseline: 71.0 (V) / 72.4 (T); static PTQ alone: 70.7 / 72.6, "
+      "7.5$\\times$, 11.3\\,MB. Run after the test evaluation of the other models, settings fixed beforehand.}")
+    w("\\label{tab:pruned-int8}")
+    w("\\footnotesize")
+    w("\\setlength{\\tabcolsep}{3pt}")
+    w("\\begin{tabular}{@{}l" + "cc" * 4 + "ccc@{}}")
+    w("\\toprule")
+    w(" & \\multicolumn{2}{c}{Pruned FP32} & \\multicolumn{2}{c}{+ weight-only} & \\multicolumn{2}{c}{+ static PTQ} "
+      "& \\multicolumn{2}{c}{+ QAT} & \\multicolumn{2}{c}{Speed-up 1T} & Size \\\\")
+    w("\\cmidrule(lr){2-3} \\cmidrule(lr){4-5} \\cmidrule(lr){6-7} \\cmidrule(lr){8-9} \\cmidrule(lr){10-11}")
+    w("Setting & V & T & V & T & V & T & V & T & FP32 & INT8 & INT8 (MB) \\\\")
+    w("\\midrule")
+    for title, fsess, qsess, items in PRUNED_QUANT:
+        w(f"\\addlinespace[2pt]\\multicolumn{{12}}{{@{{}}l}}{{\\textit{{{title}}}}} \\\\")
+        for label, run in items:
+            cells = [label]
+            for sess, model in ((fsess, run), (qsess, f"{run}_wo"), (qsess, f"{run}_ptq"), (qsess, f"{run}_qat")):
+                cells += [f1(row(val, sess, model)), f1(row(test, sess, model))]
+            ptq = row(val, qsess, f"{run}_ptq")
+            cells += [fmt(2)(row(val, fsess, run)["speedup_vs_fp32_1t"]), fmt(1)(ptq["speedup_vs_fp32_1t"]),
+                      fmt(1)(ptq["size_mb"])]
+            w("\\quad " + " & ".join(cells) + " \\\\")
+    w("\\bottomrule")
+    w("\\end{tabular}")
+    w("\\end{table}")
+    w("")
+    return out
+
+
 def main():
     lines = (["% Generated by evaluation/tables/make_comparison_table.py -- do not edit by hand.",
               "% Needs in the preamble: booktabs, makecell, threeparttable, rotating, tabularx, amssymb,",
               "% \\usepackage[table]{xcolor} and \\newcolumntype{L}{>{\\raggedright\\arraybackslash}X}", ""]
-             + table_setup() + table_variants() + table_val_test() + table_main() + ([] if TEST else table_before_after())
+             + table_setup() + table_variants() + table_val_test() + table_main() + table_pruned_quant() + ([] if TEST else table_before_after())
              + table_seeds())
     name = "comparison_table_test" if TEST else "comparison_table"
     (HERE / f"{name}.tex").write_text("\n".join(lines) + "\n")

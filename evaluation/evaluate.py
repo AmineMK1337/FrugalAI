@@ -91,6 +91,7 @@ WHOLE_BLOCK = ROOT / "pruning" / "structured" / "whole_block"
 RESIDUAL_BRANCH = ROOT / "pruning" / "structured" / "residual_branch"
 LOW_RANK = ROOT / "low_rank" / "spatial_svd"
 TUCKER = ROOT / "low_rank" / "tucker2"
+PRUNED_QUANT = ROOT / "pruning" / "quantized"  # pruned models + INT8
 RESULTS = HERE / "results"
 sys.path[:0] = [str(PROJECT / "src"), str(WEIGHT_ONLY)]
 LAUNCH_DIR = Path.cwd()  # relative --results-dir is taken from where the script is launched
@@ -285,6 +286,35 @@ for _path in sorted((TUCKER / "models").glob("tucker*_seed*_ptq_int8.pt")):  # t
         note=f"INT8 weights and activations (x86 engine): static PTQ of {_fp32.stem} (Tucker-2, target "
              f"{int(_name[6:].split('_')[0]) / 100}x MACs), calibration from 1,000 train images (seed 42)")
 
+_PRUNED_SOURCE = {"sparse": UNSTRUCTURED, "pruned": PRUNING, "blocks": WHOLE_BLOCK, "branches": RESIDUAL_BRANCH}
+
+
+def pruned_source(run):
+    return _PRUNED_SOURCE[next(k for k in _PRUNED_SOURCE if run.startswith(k))] / "models" / f"{run}_selected.pt"
+
+
+def dequantized_pruned(run, path):
+    """A pruned FP32 module whose conv/linear weights are rebuilt from its weight-only INT8 file."""
+    def build():
+        model = torch.load(pruned_source(run), map_location="cpu", weights_only=False)
+        model.load_state_dict(q.dequantize_weights(q.load_compressed(path)), strict=True)
+        return model.eval()
+    return build
+
+
+QUANT_NOTE = {"wo": "weight-only INT8 per-channel (dequantized to FP32 at load: computes in FP32)",
+              "ptq": "INT8 weights and activations (x86 engine), static PTQ, calibration 1,000 train images (seed 42)",
+              "qat": "INT8 weights and activations (x86 engine), QAT (10 epochs, final model)"}
+for _path in sorted((PRUNED_QUANT / "models").glob("*_int8.pt")):  # <pruned run>_{wo,ptq,qat}
+    _name = _path.name[:-len("_int8.pt")]
+    _run, _method = _name.rsplit("_", 1)
+    _note = f"{QUANT_NOTE[_method]} of {_run} (pruned FP32, best validation macro F1 epoch)"
+    if _method == "wo":
+        MODELS[_name] = dict(state=None, module=dequantized_pruned(_run, _path),
+                             unfused=dequantized_pruned(_run, _path), file=_path, note=_note)
+    else:
+        MODELS[_name] = dict(state=None, unfused=None, file=_path, arch=saved_module(pruned_source(_run)), note=_note)
+
 
 def export_torchscript(workdir):
     """Path of each model's fused TorchScript file. Static PTQ and QAT already are one; the others are traced here."""
@@ -423,8 +453,21 @@ def check_against_earlier_results(overall):
             if abs(overall[name][metric] - saved[metric]) > tolerance[metric]:
                 sys.exit(f"CHECK FAILED: {name} {metric} differs from {TUCKER}/results")
         print(f"{name}: performance equals the result saved when it was made", flush=True)
+    pruned_quant = (n for n in MODELS if n.startswith(tuple(_PRUNED_SOURCE)) and n.endswith(("_wo", "_ptq", "_qat")))
+    for name in pruned_quant:  # saved by pruning/quantized/quantize_pruned.py (CPU)
+        saved = pd.read_csv(PRUNED_QUANT / "results/validation_results.csv").set_index("model").loc[name]
+        if name.endswith("_wo"):  # FP32 compute: fusion changes rounding, a prediction near a tie may flip
+            diff = abs(overall[name]["accuracy"] - saved["accuracy"]) * overall[name]["n_images"]
+            print(f"{name}: accuracy differs from the saved result by {diff:.0f} image(s)", flush=True)
+            if diff > 2:
+                sys.exit(f"CHECK FAILED: {name} accuracy differs from {PRUNED_QUANT}/results by {diff:.0f} images")
+            continue
+        for metric in (m for m in PERFORMANCE if m in saved):
+            if abs(overall[name][metric] - saved[metric]) > tolerance[metric]:
+                sys.exit(f"CHECK FAILED: {name} {metric} differs from {PRUNED_QUANT}/results")
+        print(f"{name}: performance equals the result saved when it was made", flush=True)
     for name in (n for n in MODELS if n.startswith(("pruned", "control", "sparse", "blocks", "branches", "svd",
-                                                     "tucker")) and not n.endswith(("_ptq", "_qat"))):
+                                                     "tucker")) and not n.endswith(("_ptq", "_qat", "_wo"))):
         # saved by prune.py from GPU logits: a prediction near a tie may flip on the CPU, so allow 2 images
         source = RESIDUAL_BRANCH if name.startswith("branches") else LOW_RANK if name.startswith("svd") else \
             TUCKER if name.startswith("tucker") else \
@@ -764,6 +807,10 @@ def finish(args, split, y, classes, fused_check, tracked, hashes):
                       "fuse_model() + Conv-BN(-ReLU) Sequential fusion, torch.jit.trace",
             "svd": "whole saved FP32 module, block 3x3 convs as Sequential(3x1, 1x3) (low_rank/spatial_svd/models), "
                    "svd_layers.fuse_decomposed (BN folded into the conv before it) + fuse_model(), torch.jit.trace",
+            "pruned + wo": "pruned FP32 module with weights rebuilt from its weight-only INT8 file, then as the pruned "
+                           "model",
+            "pruned + ptq / qat": "saved fused INT8 TorchScript (torch.jit.script) from "
+                                  "pruning/quantized/quantize_pruned.py, loaded as is",
             "tucker": "whole saved FP32 module, block 3x3 convs as Sequential(1x1, 3x3, 1x1) (low_rank/tucker2/models), "
                       "fuse_tucker (BN folded into the last conv of the chain) + fuse_model(), torch.jit.trace",
             "tucker_ptq": "saved fused INT8 TorchScript (torch.jit.script) from low_rank/tucker2/ptq_tucker2.py, "

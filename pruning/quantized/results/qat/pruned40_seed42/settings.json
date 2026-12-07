@@ -1,0 +1,17 @@
+{
+  "run": "pruned40_seed42_qat",
+  "training_seed": 42,
+  "calibration_seed": 42,
+  "start_model": "pruning/structured/filter/models/pruned40_seed42_selected.pt",
+  "activation_observers_copied": 30,
+  "weight_observers_copied": 21,
+  "int8_layers": 21,
+  "sparsity": null,
+  "epochs": 10,
+  "lr": 1e-05,
+  "schedule": "as quantization/qat/qat.py: 1-2 constant, 3-7 cosine, 8-10 BN frozen + observers off",
+  "device_training": "cuda",
+  "saved_model": "final model (epoch 10), no epoch selection",
+  "date_utc": "2026-12-06T15:41:36+00:00",
+  "torch": "2.12.0+cu126"
+}

@@ -29,8 +29,8 @@ families: quantization (weight-only INT8, static post-training quantization, qua
 (unstructured, filter, whole-block, residual-branch) and low-rank factorization (spatial SVD, Tucker-2), and with
 combinations of low rank and INT8. Every model is evaluated with one protocol on one CPU (fused + TorchScript,
 latency at 1 and 4 threads, file size, peak memory, an energy estimate and seven classification metrics with paired
-bootstrap tests against the baseline). Every choice is made on the validation split; all models are then evaluated
-once on a held-out test split. INT8 quantization is the most effective single technique (7.5\x{} faster, 4\x{}
+bootstrap tests against the baseline). Every choice is made on the validation split; each model is then scored once on a
+held-out test split, after its settings were frozen. INT8 quantization is the most effective single technique (7.5\x{} faster, 4\x{}
 smaller, no loss of macro F1). Spatial SVD at 2\x{} fewer MACs is the best FP32 method (1.4\x{} faster, 2.1\x{}
 smaller, no loss), and combined with static INT8 quantization it gives the final model: \textbf{10.1\x{} faster,
 8\x{} smaller and about 90\% less energy}, with macro F1 71.4 against 72.4 for the baseline on test (not
@@ -107,7 +107,9 @@ Comparing a compressed model with the control separates the effect of compressio
 \paragraph{Use of the splits.} Train: training, fine-tuning and calibration. Validation: every choice (settings,
 epochs, final model). Test: never loaded until the choices were frozen in writing
 (\texttt{evaluation/test\_protocol.md}); then all 11 evaluation sessions (96 model runs) were repeated once on it.
-Tucker-2 was added afterwards with its settings fixed on validation first (Section~\ref{sec:tucker}).
+Tucker-2 (Section~\ref{sec:tucker}) and pruning combined with INT8 were added afterwards, in two more test rounds;
+their settings were fixed on validation first, but the decision to run them came after the first test results had
+been seen. They do not change the final model, chosen before any test run.
 
 % =====================================================================================================
 \section{Methods}
@@ -316,7 +318,8 @@ predictions of the majority class.
 \section{Held-out test evaluation}
 \label{sec:test}
 
-All models were evaluated once on the test split (1{,}502 images), with every choice frozen beforehand. Speed, size
+Each model was scored once on the test split (1{,}502 images), with every choice frozen beforehand; the split was
+loaded in three rounds (\texttt{evaluation/test\_protocol.md}, ``Test-split usage''). Speed, size
 and energy do not depend on the images; for the finalists they were re-measured on test images and agree with the
 validation sessions (SVD 2\x{} + PTQ: 10.1\x{} at 1 thread, $-$90.5\% energy). Figure~\ref{fig:valtest} compares
 the two splits for the chosen setting of every method; Table~\ref{tab:test} gives the test results, and
@@ -499,7 +502,9 @@ All code, results and plots are in the project repository; every number of this 
 The tables below are generated from the result files by \texttt{evaluation/tables/make\_comparison\_table.py}. They
 list every setting of every method: training set-up (Table~\ref{tab:setup}), model variants
 (Table~\ref{tab:variants}), every model on validation and test side by side (Table~\ref{tab:val-test}), all
-metrics on validation (Table~\ref{tab:compression-comparison}), pruning before and after fine-tuning
+metrics on validation for the chosen setting of each method (Table~\ref{tab:compression-comparison}) and for every
+setting of each family (detail Tables~\ref{tab:detail-quant}--\ref{tab:detail-lowrank}), pruning combined with INT8
+(Table~\ref{tab:pruned-int8}), pruning before and after fine-tuning
 (Table~\ref{tab:before-after}) and the seed spread (Table~\ref{tab:seed-robustness}). The same tables on the test
 split are in \texttt{evaluation/tables/comparison\_table\_test.pdf}.
 

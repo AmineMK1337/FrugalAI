@@ -54,3 +54,4 @@ low_rank/**/evaluation*/tmp*/
 low_rank/tucker2/models/
 low_rank/tucker2/results/work/
 low_rank/tucker2/results/*/work/
+pruning/quantized/models/

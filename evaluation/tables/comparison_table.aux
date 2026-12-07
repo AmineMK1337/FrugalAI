@@ -4,13 +4,35 @@
 \@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces What each model in the result tables is. \emph  {Retrained}: epochs of training after compression (recipe in Table\nobreakspace  {}\ref {tab:setup}).}}{2}{}\protected@file@percent }
 \newlabel{tab:variants}{{2}{2}{}{}{}}
 \newlabel{RF1}{3}
-\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test split (T, $n=1{,}502$, evaluated once after the choices were frozen), in \%. $^{\ast }$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same direction). $^{\dagger }$: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, $\Delta $Energy: CPU, independent of the images. $^{d}$: Tucker-2, run after the test evaluation of the other models with its settings fixed on validation beforehand; it does not replace the final model.}}{3}{}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Every model on the validation split (V, $n=1{,}532$, used for every choice) and the held-out test split (T, $n=1{,}502$, scored after the choices were frozen), in \%. Part 1 of 2: quantization and pruning. $^{\ast }$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$; averaged rows: all runs, same direction). $^{\dagger }$: mean of seeds 42, 1, 2 (static PTQ: 3 calibrations on V, 1 on T). Speed-up, size, $\Delta $Energy: CPU, independent of the images. $^{a}$--$^{c}$: notes of Table\nobreakspace  {}\ref {tab:compression-comparison}.}}{3}{}\protected@file@percent }
 \newlabel{tab:val-test}{{3}{3}{}{}{}}
 \newlabel{RF2}{4}
-\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Baseline vs.\ quantization vs.\ pruning vs.\ low-rank factorization (pruned and factorized models after fine-tuning). ResNet-18 on HAM10000, validation split ($n=1{,}532$); every model is evaluated the same way: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript. Each model is described in Table\nobreakspace  {}\ref {tab:variants}; the \emph  {control} is the baseline fine-tuned for 10 more epochs without compression. $\uparrow $/$\downarrow $: higher/lower is better. \textbf  {Bold}: best compressed model in the column. $^{\ast }$: significant change vs.\ the baseline, up or down (paired bootstrap, $p<0.05$). $^{\dagger }$: mean of 3 runs (seeds 42, 1, 2; static PTQ: 3 calibration sets); other rows: seed 42.}}{4}{}\protected@file@percent }
-\newlabel{tab:compression-comparison}{{4}{4}{}{}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Pruning before and after fine-tuning (validation split, \%). Efficiency does not change with fine-tuning (same architecture), see Table\nobreakspace  {}\ref {tab:compression-comparison}. Last column: macro F1 minus the FP32 baseline, in points. $^{\dagger }$: mean of 3 fine-tuning seeds (42, 1, 2); pruning itself is deterministic, so the \emph  {not fine-tuned} rows are the same for every seed.}}{5}{}\protected@file@percent }
-\newlabel{tab:before-after}{{5}{5}{}{}{}}
-\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces How much the results move with the random seed (seeds 42, 1, 2), validation split: mean\,$\pm $\,standard deviation, in \%. For static PTQ the seed picks the 1{,}000 calibration images; otherwise it sets fine-tuning. Last column: each pruned model minus the control trained with the same seed, i.e.\ the effect of pruning alone.}}{6}{}\protected@file@percent }
-\newlabel{tab:seed-robustness}{{6}{6}{}{}{}}
-\gdef \@abspage@last{6}
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces (continued) Part 2 of 2: low-rank factorization and combined methods; same columns and notation as part 1. $^{d}$: Tucker-2 and $^{e}$: pruning + INT8 (seed 42), run after the first test evaluation with their settings fixed on validation beforehand (evaluation/test\_protocol.md); they do not replace the final model.}}{4}{}\protected@file@percent }
+\newlabel{RF3}{5}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Effect of each compression method on the baseline, at the setting chosen on validation: ResNet-18 on HAM10000, validation split. \textbf  {Bold}: best compressed model in the column. Every setting of every method: detail tables \ref {tab:detail-quant}--\ref {tab:detail-lowrank}; what each model is: Table\nobreakspace  {}\ref {tab:variants}.}}{5}{}\protected@file@percent }
+\newlabel{tab:compression-comparison}{{4}{5}{}{}{}}
+\newlabel{RF4}{6}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Detail: Quantization (INT8): every method. Validation split; same columns and notes as Table\nobreakspace  {}\ref {tab:compression-comparison}.}}{6}{}\protected@file@percent }
+\newlabel{tab:detail-quant}{{5}{6}{}{}{}}
+\newlabel{RF5}{7}
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces Detail: Unstructured pruning (weights zeroed$^{b}$): every sparsity, alone and with INT8. Validation split; same columns and notes as Table\nobreakspace  {}\ref {tab:compression-comparison}.}}{7}{}\protected@file@percent }
+\newlabel{tab:detail-unstructured}{{6}{7}{}{}{}}
+\newlabel{RF6}{8}
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces Detail: Filter pruning (filters removed): every ratio, alone and with INT8. Validation split; same columns and notes as Table\nobreakspace  {}\ref {tab:compression-comparison}.}}{8}{}\protected@file@percent }
+\newlabel{tab:detail-filter}{{7}{8}{}{}{}}
+\newlabel{RF7}{9}
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces Detail: Whole-block pruning (residual blocks removed, in the order \texttt  {layer2.1}, \texttt  {layer1.0}, \texttt  {layer3.1}, \texttt  {layer4.1}, \texttt  {layer1.1}): every depth, alone and with INT8. Validation split; same columns and notes as Table\nobreakspace  {}\ref {tab:compression-comparison}.}}{9}{}\protected@file@percent }
+\newlabel{tab:detail-blocks}{{8}{9}{}{}{}}
+\newlabel{RF8}{10}
+\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces Detail: Residual-branch pruning (branch removed, shortcut kept$^{c}$): 5--8 branches, alone and with INT8. Validation split; same columns and notes as Table\nobreakspace  {}\ref {tab:compression-comparison}.}}{10}{}\protected@file@percent }
+\newlabel{tab:detail-branches}{{9}{10}{}{}{}}
+\newlabel{RF9}{11}
+\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces Detail: Low-rank factorization: every target, alone and with INT8. Validation split; same columns and notes as Table\nobreakspace  {}\ref {tab:compression-comparison}.}}{11}{}\protected@file@percent }
+\newlabel{tab:detail-lowrank}{{10}{11}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {11}{\ignorespaces Pruning combined with INT8 quantization: every pruning setting (seed 42), alone and followed by weight-only INT8, static PTQ or QAT. Macro F1 (\%) on validation (V) and test (T); $^{\ast }$: significant vs.\ FP32 on that split (paired bootstrap, $p<0.05$). Speed-up at 1 thread against the FP32 model of the same session (INT8: static PTQ; QAT is within 1\%). FP32 baseline: 71.0 (V) / 72.4 (T); static PTQ alone: 70.7 / 72.6, 7.5$\times $, 11.3\,MB. Run after the test evaluation of the other models, settings fixed beforehand.}}{12}{}\protected@file@percent }
+\newlabel{tab:pruned-int8}{{11}{12}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces Pruning before and after fine-tuning (validation split, \%). Efficiency does not change with fine-tuning (same architecture), see Table\nobreakspace  {}\ref {tab:compression-comparison}. Last column: macro F1 minus the FP32 baseline, in points. $^{\dagger }$: mean of 3 fine-tuning seeds (42, 1, 2); pruning itself is deterministic, so the \emph  {not fine-tuned} rows are the same for every seed.}}{13}{}\protected@file@percent }
+\newlabel{tab:before-after}{{12}{13}{}{}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {13}{\ignorespaces How much the results move with the random seed (seeds 42, 1, 2), validation split: mean\,$\pm $\,standard deviation, in \%. For static PTQ the seed picks the 1{,}000 calibration images; otherwise it sets fine-tuning. Last column: each pruned model minus the control trained with the same seed, i.e.\ the effect of pruning alone.}}{14}{}\protected@file@percent }
+\newlabel{tab:seed-robustness}{{13}{14}{}{}{}}
+\gdef \@abspage@last{14}
