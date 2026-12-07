@@ -47,6 +47,7 @@ SRC = {
     "LS": ROOT / "low_rank/spatial_svd/results/evaluation_seeds",  # spatial SVD 2x, seeds 1, 2
     "I": ROOT / "low_rank/spatial_svd/results/evaluation_int8",  # spatial SVD 2x + INT8 PTQ / QAT, seeds 42, 1, 2
     "T": ROOT / "low_rank/tucker2/results/evaluation",  # Tucker-2 2x (seeds 42, 1, 2) + PTQ, 3x (seed 42)
+    "C": ROOT / "low_rank/channel_svd/results/evaluation",  # channel SVD, all targets, seed 42
     # pruned models (seed 42) + INT8 weight-only / static PTQ / QAT, one session per pruning method
     "PU": ROOT / "pruning/quantized/results/evaluation_unstructured",
     "PF": ROOT / "pruning/quantized/results/evaluation_filter",
@@ -59,7 +60,10 @@ PRUNED_QUANT = [  # (title, FP32 session, INT8 session, [(label, run)])
     ("Whole-block pruning", "B", "PB", [(f"{k} block{'s' if k > 1 else ''}", f"blocks{k}_seed42") for k in range(1, 6)]),
     ("Residual-branch pruning", "R", "PR", [(f"{k} branches", f"branches{k}_seed42") for k in range(5, 9)]),
 ]
-SRC_BY_SPLIT = {"validation": SRC, "test": {k: v.with_name(v.name + "_test") for k, v in SRC.items()}}
+# channel SVD (session C) was run after the test rounds: in the test tables only once its test session exists
+CHANNEL_SVD_TESTED = (SRC["C"].with_name(SRC["C"].name + "_test") / "comparison").exists()
+SRC_BY_SPLIT = {"validation": SRC, "test": {k: v.with_name(v.name + "_test") for k, v in SRC.items()
+                                            if k != "C" or CHANNEL_SVD_TESTED}}
 SRC = SRC_BY_SPLIT[SPLIT]
 SVD_TARGETS = [(125, "1.25"), (150, "1.5"), (200, "2"), (300, "3")]
 PTQ_SEEDS = ROOT / "quantization/ptq/static/results/validation_results.csv"
@@ -95,6 +99,11 @@ def tucker_model(t):
     return Model("T", f"tucker{t}_seed42")
 
 
+def channel_model(t):
+    """Channel-wise SVD row: seed 42 only."""
+    return Model("C", f"csvd{t}_seed42")
+
+
 def read_csv(path):
     return list(csv.DictReader(open(path)))
 
@@ -105,7 +114,7 @@ def load(session, kind, split=SPLIT):
 
 
 def load_split(split):
-    return {s: {k: load(s, k, split) for k in ("performance", "efficiency", "environment")} for s in SRC}
+    return {s: {k: load(s, k, split) for k in ("performance", "efficiency", "environment")} for s in SRC_BY_SPLIT[split]}
 
 
 DATA = load_split(SPLIT)
@@ -307,6 +316,11 @@ def table_variants():
          "Same calibration images, rank selection (2/3$\\times$ fewer MACs), BatchNorm re-estimation and "
          "fine-tuning as spatial SVD; factors fitted on real inputs/outputs (whitened SVD of the input side, "
          "output eigenvectors, least-squares refit). Run after the test evaluation of the other models.", "10 ep."),
+        ("Channel SVD (low rank)", "Each $3{\\times}3$ conv of the 8 blocks replaced by a $3{\\times}3$ conv to $r$ "
+         "channels followed by a $1{\\times}1$ conv back.",
+         "Same calibration images, rank selection (1.25/1.5/2/3$\\times$ fewer MACs), BatchNorm re-estimation and "
+         "fine-tuning as spatial SVD; $1{\\times}1$ weights = top-$r$ eigenvectors of the layer's real outputs (the "
+         "best rank-$r$ fit for those data, no refit). Seed 42; run after the test evaluations.", "10 ep."),
         ("Spatial SVD 2$\\times$ + INT8", "The fine-tuned spatial-SVD 2$\\times$ model, then quantized to W8A8.",
          "Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT "
          "above, starting from the PTQ ranges.", "PTQ: no; QAT: 10 ep."),
@@ -384,6 +398,9 @@ def make_groups(test):
         (f"{label}$\\times$ fewer MACs", svd_model(t), "method") for t, label in SVD_TARGETS]),
     ("Low-rank factorization (Tucker-2 of the block convs), after fine-tuning$^{d}$", [
         (f"{label}$\\times$ fewer MACs", tucker_model(t), "method") for t, label in ((200, "2"), (300, "3"))]),
+    *([("Low-rank factorization (channel SVD of the block convs), after fine-tuning$^{f}$", [
+        (f"{label}$\\times$ fewer MACs", channel_model(t), "method") for t, label in SVD_TARGETS])]
+      if CHANNEL_SVD_TESTED else []),
     ("Combined: spatial SVD 2$\\times$ + INT8 (W8A8)", [
         ("+ static PTQ", Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
         ("+ QAT", Model("I", names=[f"svd200_seed{s}_qat" for s in SEEDS]), "method")]),
@@ -511,7 +528,8 @@ def main_groups():
             ("Whole-block, 2 blocks removed$^{c}$", Model(pairs=block_runs(2)), "method")]),
         ("Low-rank factorization, after fine-tuning", [
             ("Spatial SVD, 2$\\times$ fewer MACs", svd_model(200), "method"),
-            ("Tucker-2, 2$\\times$ fewer MACs$^{d}$", tucker_model(200), "method")]),
+            ("Tucker-2, 2$\\times$ fewer MACs$^{d}$", tucker_model(200), "method"),
+            *([("Channel SVD, 2$\\times$ fewer MACs$^{f}$", channel_model(200), "method")] if "C" in DATA else [])]),
         ("Combined with INT8 (W8A8)", [
             ("\\textbf{Spatial SVD 2$\\times$ + static PTQ (final model)}",
              Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
@@ -570,6 +588,9 @@ def detail_groups():
                 (f"{label}$\\times$ fewer MACs", svd_model(t), "method") for t, label in SVD_TARGETS]),
             ("Tucker-2 of the block convs, after fine-tuning$^{d}$", [
                 (f"{label}$\\times$ fewer MACs", tucker_model(t), "method") for t, label in ((200, "2"), (300, "3"))]),
+            *([("Channel SVD of the block convs, after fine-tuning$^{f}$", [
+                (f"{label}$\\times$ fewer MACs", channel_model(t), "method") for t, label in SVD_TARGETS])]
+              if "C" in DATA else []),
             ("Combined with INT8 (W8A8)", [
                 ("SVD 2$\\times$ + static PTQ (final model)", Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]),
                  "method"),
@@ -645,7 +666,7 @@ def metric_table(caption, label, groups, notes, bold=False):
 def table_notes():
     """Footnotes shared by the main and detail tables."""
     nz = {s: float(get("U", f"sparse{s}_seed42")["params_nonzero"]) / 1e6 for s in (30, 50, 70, 90)}
-    lat = sorted(float(DATA[s]["efficiency"]["fp32"]["latency_median_ms_1t"]) for s in SRC)
+    lat = sorted(float(DATA[s]["efficiency"]["fp32"]["latency_median_ms_1t"]) for s in DATA)
     split = (f"Held-out test split ($n={N_IMAGES}$): every choice was made on validation before the test split was "
              "loaded (evaluation/test\\_protocol.md). Performance on the GPU for FP32 models and the CPU for INT8 "
              "models; speed, size and energy are the CPU measurements of the validation sessions."
@@ -661,7 +682,7 @@ def table_notes():
         "same direction; other rows: seed 42. Bal.\\ Acc.\\ = macro recall; Mel.\\ Rec.\\ = melanoma recall.",
         "[] Speed: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript; batch 1, median of 200 runs, median of "
         f"3 interleaved repeats, 1 thread. FP32 latency varied from {lat[0]:.1f} to {lat[-1]:.1f}\\,ms between the "
-        f"{len(SRC)} timing sessions, so speed-up and $\\Delta$Energy are against the FP32 model timed in the same "
+        f"{len(DATA)} timing sessions, so speed-up and $\\Delta$Energy are against the FP32 model timed in the same "
         "session. GFLOPs are counted on the FP32 graph (INT8 runs the same operations in INT8). Energy: CodeCarbon "
         "estimate per 1{,}000 images (no power counter; it follows run time); differences below about 5\\% are noise.",
         "[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.",
@@ -676,6 +697,8 @@ def table_notes():
         "(evaluation/test\\_protocol.md, addendum). In Table~\\ref{tab:compression-comparison}: the pruning setting "
         "chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every "
         "combination is in the detail tables.",
+        "[f] Channel SVD: seed 42 only, run after the test evaluations, not yet scored on the test split. In "
+        "Table~\\ref{tab:compression-comparison}: the 2$\\times$ setting, as for spatial SVD and Tucker-2.",
     ]
 
 

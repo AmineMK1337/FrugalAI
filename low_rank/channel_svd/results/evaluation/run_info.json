@@ -1,0 +1,145 @@
+{
+  "split": "validation",
+  "n_images": 1532,
+  "classes": [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "vasc"
+  ],
+  "device": "cpu",
+  "efficiency_and_environment": "measured in this session (CPU)",
+  "format": "fused + TorchScript",
+  "format_details": {
+    "fp32": "weights in torchvision.models.quantization.resnet18 (quantize=False), fuse_model(), torch.jit.trace",
+    "weight_only_per_channel": "dequantized to FP32, then as fp32",
+    "weight_only_per_tensor": "dequantized to FP32, then as fp32",
+    "ptq_static": "saved fused INT8 TorchScript (torch.jit.script), loaded as is",
+    "qat": "saved fused INT8 TorchScript (torch.jit.script), loaded as is",
+    "pruned / control": "whole saved FP32 module (pruning/structured/filter/models), fuse_model(), torch.jit.trace",
+    "sparse": "whole saved FP32 module with exact zeros (pruning/unstructured/models), fuse_model(), torch.jit.trace; dense kernels",
+    "blocks": "whole saved FP32 module, removed blocks are nn.Identity (pruning/structured/whole_block/models), fuse_model() + Conv-BN(-ReLU) Sequential fusion, torch.jit.trace",
+    "svd": "whole saved FP32 module, block 3x3 convs as Sequential(3x1, 1x3) (low_rank/spatial_svd/models), svd_layers.fuse_decomposed (BN folded into the conv before it) + fuse_model(), torch.jit.trace",
+    "pruned + wo": "pruned FP32 module with weights rebuilt from its weight-only INT8 file, then as the pruned model",
+    "pruned + ptq / qat": "saved fused INT8 TorchScript (torch.jit.script) from pruning/quantized/quantize_pruned.py, loaded as is",
+    "tucker": "whole saved FP32 module, block 3x3 convs as Sequential(1x1, 3x3, 1x1) (low_rank/tucker2/models), fuse_tucker (BN folded into the last conv of the chain) + fuse_model(), torch.jit.trace",
+    "csvd": "whole saved FP32 module, block 3x3 convs as Sequential(3x3, 1x1) (low_rank/channel_svd/models), fuse_tucker (BN folded into the 1x1 conv) + fuse_model(), torch.jit.trace",
+    "tucker_ptq": "saved fused INT8 TorchScript (torch.jit.script) from low_rank/tucker2/ptq_tucker2.py, loaded as is",
+    "svd_ptq": "saved fused INT8 TorchScript (torch.jit.script) from low_rank/spatial_svd/quantize_ptq.py, loaded as is"
+  },
+  "models": [
+    "fp32",
+    "csvd125_seed42_recal",
+    "csvd125_seed42",
+    "csvd150_seed42_recal",
+    "csvd150_seed42",
+    "csvd200_seed42_recal",
+    "csvd200_seed42",
+    "csvd300_seed42_recal",
+    "csvd300_seed42"
+  ],
+  "fused_vs_unfused_check": [
+    {
+      "model": "fp32",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.47955322265625e-05,
+      "max_abs_probability_difference": 5.245208740234375e-06
+    },
+    {
+      "model": "csvd125_seed42_recal",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.3484230041503906e-05,
+      "max_abs_probability_difference": 5.602836608886719e-06
+    },
+    {
+      "model": "csvd125_seed42",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.6702880859375e-05,
+      "max_abs_probability_difference": 5.0067901611328125e-06
+    },
+    {
+      "model": "csvd150_seed42_recal",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.9550323486328125e-05,
+      "max_abs_probability_difference": 6.020069122314453e-06
+    },
+    {
+      "model": "csvd150_seed42",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.337860107421875e-05,
+      "max_abs_probability_difference": 4.202127456665039e-06
+    },
+    {
+      "model": "csvd200_seed42_recal",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.3365020751953125e-05,
+      "max_abs_probability_difference": 5.424022674560547e-06
+    },
+    {
+      "model": "csvd200_seed42",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.3186206817626953e-05,
+      "max_abs_probability_difference": 3.904104232788086e-06
+    },
+    {
+      "model": "csvd300_seed42_recal",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.5497207641601562e-05,
+      "max_abs_probability_difference": 3.159046173095703e-06
+    },
+    {
+      "model": "csvd300_seed42",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 1.430511474609375e-05,
+      "max_abs_probability_difference": 2.8014183044433594e-06
+    }
+  ],
+  "cpu": "Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz",
+  "logical_cpus": 32,
+  "threads": [
+    1,
+    4
+  ],
+  "threads_main": 1,
+  "interop_threads": 1,
+  "repeats": 3,
+  "warmup_runs": 30,
+  "latency_runs": 200,
+  "throughput_batch_size": 32,
+  "peak_memory": "psutil RSS, sampled every 1 ms during load + warm-up",
+  "energy_threads": 1,
+  "energy_min_seconds": 60,
+  "bootstrap_resamples": 1000,
+  "bootstrap_seed": 0,
+  "quantized_engine": "x86",
+  "flops_counted_on": "fused FP32 architecture, for every model",
+  "torch": "2.12.0+cu126",
+  "python": "3.11.6",
+  "country_for_co2e": "TUN",
+  "date_utc": "2026-12-07T23:07:21+00:00",
+  "sha256": {
+    "fp32": "1233528ddb3f0ebab9eeae6dae36acbc98292cc9aa34dadb7e553d5852077927",
+    "csvd125_seed42_recal": "b17e5fbe8001f9582f5fbafbca69dc97ff1e4a1b1d615170c40e0e7394fdfc1a",
+    "csvd125_seed42": "d24dff21dec9cc9669ae53da8e74f854a15bc22fee8003eb485191f85f4958d5",
+    "csvd150_seed42_recal": "edeaac4b84c12592a7db6f12904d8e54d44b21df5eefe6a06b07faeceb74123c",
+    "csvd150_seed42": "df1ce90d9f84a355846635fd0c27f8b8dac0d2473c69c1718b2e07d931a1cf57",
+    "csvd200_seed42_recal": "44e778a14d86a7d377315aa5d0892cf7d56dbc1f4746285ab0418dca553809cd",
+    "csvd200_seed42": "4787d369d4e95a36a4cc8075694f7f6439d7a7f405b5e318ed592751c3fca50c",
+    "csvd300_seed42_recal": "6cbcf5d45b5e9a3fced99f141404eab57a1ca78363da09a348437ee68412273a",
+    "csvd300_seed42": "5cf74e0359a92b0c4d2acaa2a6e0bc8ac3f5fe21d408c5a5a050c6f318d98d4f",
+    "split_csv": "d7b17a1900f233db66a2e76d66eea333863404c53ea4fa2c154dbecd6cfe4f82",
+    "config": "da7f6b852cd0d4a6d7715ee26a768c614f7cab1b14af562546360a9f4409f73e"
+  }
+}

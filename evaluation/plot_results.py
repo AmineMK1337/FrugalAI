@@ -46,6 +46,9 @@ SVD_COLORS = {125: ("#b2df8a", "#33a02c"), 150: ("#fdbf6f", "#ff7f00"), 200: ("#
               300: ("#cab2d6", "#6a3d9a")}
 # Tucker-2, MAC target x100: light (hatched) = BN-recalibrated, no fine-tuning; dark = fine-tuned (ColorBrewer BrBG)
 TUCKER_COLORS = {200: ("#dfc27d", "#8c510a"), 300: ("#80cdc1", "#01665e")}
+# channel-wise SVD, MAC target x100: light (hatched) = BN-recalibrated, no fine-tuning; dark = fine-tuned (ColorBrewer PuOr)
+CHANNEL_SVD_COLORS = {125: ("#fee0b6", "#e08214"), 150: ("#fdb863", "#b35806"), 200: ("#d8daeb", "#8073ac"),
+                      300: ("#b2abd2", "#542788")}
 
 
 def add_style(model):
@@ -105,6 +108,15 @@ def add_style(model):
                             short=f"Tucker {target / 100:g}x\ns{seed}{' recal' if recal else ' PTQ' if ptq else ''}",
                             color=TUCKER_COLORS.get(target, ("#dfc27d", "#8c510a"))[0 if recal else 1],
                             hatch="//" if recal else "xx" if ptq else "")
+    elif model.startswith("csvd"):
+        target = int(model[len("csvd"):].split("_")[0])
+        recal = model.endswith("_recal")
+        seed = seed.split("_")[0]
+        stage = ", BN recal., no fine-tuning" if recal else ""
+        STYLE[model] = dict(label=f"Channel SVD {target / 100:g}x (seed {seed}{stage})",
+                            short=f"Ch. SVD {target / 100:g}x\ns{seed}{' recal' if recal else ''}",
+                            color=CHANNEL_SVD_COLORS.get(target, ("#d8daeb", "#8073ac"))[0 if recal else 1],
+                            hatch="//" if recal else "")
     elif model.startswith("qat_seed"):
         STYLE[model] = dict(label=f"INT8 QAT (seed {seed})", short=f"INT8\nQAT s{seed}",
                             color={"1": "#b79ae0", "2": "#5e3a99"}.get(seed, "#8b5cc7"), hatch="...")

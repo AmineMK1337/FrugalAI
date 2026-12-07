@@ -1,0 +1,76 @@
+{
+  "run": "csvd200_seed42",
+  "target": 2.0,
+  "seed": 42,
+  "achieved_ratio_block_convs": 2.0318696022381704,
+  "block_conv_gmacs": [
+    1.676279808,
+    0.824993792
+  ],
+  "gmacs_before": 1.820915719,
+  "gmacs_after": 0.969629703,
+  "params_before": 11180103,
+  "params_after": 4855367,
+  "layers_decomposed": 16,
+  "raw": {
+    "accuracy": 0.7069190600522193,
+    "balanced_accuracy": 0.3244370279836808,
+    "precision_macro": 0.680853886941123,
+    "recall_macro": 0.3244370279836808,
+    "specificity_macro": 0.8830410329010273,
+    "f1_macro": 0.3780468939544835,
+    "auc_macro": 0.9093164346114343,
+    "melanoma_recall": 0.046242774566473986,
+    "identical_to_fp32_pct": 67.2976501305483,
+    "val_loss": 2.9343342781066895
+  },
+  "recal": {
+    "accuracy": 0.7630548302872062,
+    "balanced_accuracy": 0.6094590299418593,
+    "precision_macro": 0.6728217658828601,
+    "recall_macro": 0.6094590299418593,
+    "specificity_macro": 0.9482468019889491,
+    "f1_macro": 0.6259955371712145,
+    "auc_macro": 0.9353562638632857,
+    "melanoma_recall": 0.5895953757225434,
+    "identical_to_fp32_pct": 81.0704960835509,
+    "val_loss": 1.4577503204345703
+  },
+  "selected_epoch": 10,
+  "selected": {
+    "accuracy": 0.8107049608355091,
+    "balanced_accuracy": 0.7078012779041007,
+    "precision_macro": 0.7304678059915354,
+    "recall_macro": 0.7078012779041007,
+    "specificity_macro": 0.9610225908754236,
+    "f1_macro": 0.7096683357293099,
+    "auc_macro": 0.9639166137421858,
+    "melanoma_recall": 0.7225433526011561,
+    "identical_to_fp32_pct": 88.9686684073107,
+    "val_loss": 1.0706539154052734
+  },
+  "epoch10": {
+    "accuracy": 0.8107049608355091,
+    "balanced_accuracy": 0.7078012779041007,
+    "precision_macro": 0.7304678059915354,
+    "recall_macro": 0.7078012779041007,
+    "specificity_macro": 0.9610225908754236,
+    "f1_macro": 0.7096683357293099,
+    "auc_macro": 0.9639166137421858,
+    "melanoma_recall": 0.7225433526011561,
+    "identical_to_fp32_pct": 88.9686684073107,
+    "val_loss": 1.0706539154052734
+  },
+  "fused_vs_unfused_max_abs_logit_difference": {
+    "raw": 9.059906005859375e-06,
+    "recal": 1.430511474609375e-05,
+    "selected": 1.71661376953125e-05,
+    "epoch10": 1.71661376953125e-05
+  },
+  "files": {
+    "raw": "low_rank/channel_svd/models/csvd200_seed42_raw.pt",
+    "recal": "low_rank/channel_svd/models/csvd200_seed42_recal.pt",
+    "selected": "low_rank/channel_svd/models/csvd200_seed42_selected.pt",
+    "epoch10": "low_rank/channel_svd/models/csvd200_seed42_epoch10.pt"
+  }
+}

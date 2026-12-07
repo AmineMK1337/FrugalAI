@@ -60,6 +60,7 @@ Block pruning & Whole residual blocks replaced by identity: shallower network. &
 Residual-branch pruning & The two convolutions of a block removed, its shortcut kept (for the 3 downsampling blocks, the $1{\times}1$ projection + ReLU stays). & Same greedy ranking as block pruning, over all 8 blocks: \texttt{layer2.1}, \texttt{layer1.0}, \texttt{layer3.1}, \texttt{layer4.1}, \texttt{layer4.0}, \texttt{layer2.0}, \texttt{layer1.1}, \texttt{layer3.0}. For 1--4 branches the model is identical to block pruning, so only 5--8 are reported. & 10 ep. \\
 Spatial SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3{\times}1$ conv to $r$ channels followed by a $1{\times}3$ conv. & Factors fitted on the layer's real inputs/outputs (whitened SVD + least-squares refit, 2{,}000 training images); per-layer ranks chosen greedily for 1.25/1.5/2/3$\times$ fewer MACs in the block convs; BatchNorm re-estimated before fine-tuning. & 10 ep. \\
 Tucker-2 (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $1{\times}1$ conv to $R_1$ channels, a $3{\times}3$ conv to $R_2$ channels and a $1{\times}1$ conv back. & Same calibration images, rank selection (2/3$\times$ fewer MACs), BatchNorm re-estimation and fine-tuning as spatial SVD; factors fitted on real inputs/outputs (whitened SVD of the input side, output eigenvectors, least-squares refit). Run after the test evaluation of the other models. & 10 ep. \\
+Channel SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3{\times}3$ conv to $r$ channels followed by a $1{\times}1$ conv back. & Same calibration images, rank selection (1.25/1.5/2/3$\times$ fewer MACs), BatchNorm re-estimation and fine-tuning as spatial SVD; $1{\times}1$ weights = top-$r$ eigenvectors of the layer's real outputs (the best rank-$r$ fit for those data, no refit). Seed 42; run after the test evaluations. & 10 ep. \\
 Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then quantized to W8A8. & Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT above, starting from the PTQ ranges. & PTQ: no; QAT: 10 ep. \\
 Tucker-2 2$\times$ + INT8 & The fine-tuned Tucker-2 2$\times$ model, then static PTQ (W8A8). & Same recipe and calibration images as SVD 2$\times$ + static PTQ, no training. & No \\
 Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then weight-only INT8, static PTQ or QAT. & Exactly the recipes above (same calibration images); a removed downsampling branch is fused into one Conv-ReLU. Unstructured: zeros kept in INT8 (and during QAT). Table~\ref{tab:pruned-int8}. & PTQ: no; QAT: 10 ep. \\
@@ -193,6 +194,7 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \multicolumn{14}{@{}l}{\textit{Low-rank factorization, after fine-tuning}} \\
 \quad Spatial SVD, 2$\times$ fewer MACs$^{\dagger}$ & 82.3 & 70.7 & 71.0 & 96.3 & 72.6 & 21.5 & 5.35 & 1.95 & 36.4 & 1.39 & 59 & 2.50 & $-$25 \\
 \quad Tucker-2, 2$\times$ fewer MACs$^{d}$$^{\dagger}$ & 81.1 & 73.4 & 71.8 & 96.2 & 71.3 & 19.3 & \textbf{4.78} & \textbf{1.94} & 32.6 & 1.56 & 57 & 2.54 & $-$24 \\
+\quad Channel SVD, 2$\times$ fewer MACs$^{f}$ & 81.1 & 70.8 & 71.0 & 96.4 & 72.3$^{\ast}$ & 19.5 & 4.86 & \textbf{1.94} & 36.4 & 1.42 & 56 & 2.58 & $-$25 \\
 \addlinespace[3pt]
 \multicolumn{14}{@{}l}{\textit{Combined with INT8 (W8A8)}} \\
 \quad \textbf{Spatial SVD 2$\times$ + static PTQ (final model)}$^{\dagger}$ & 80.7 & 71.2 & 70.3 & 96.2 & 70.3 & 5.6 & 5.35 & 1.95 & \textbf{5.1} & \textbf{10.07} & \textbf{47} & \textbf{0.32} & \textbf{$-$90} \\
@@ -206,12 +208,13 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \begin{tablenotes}[flushleft]
 \scriptsize
 \item[] Validation split ($n=1{,}532$), used for every choice. Pruned and factorized models keep the fine-tuning epoch with the best validation macro F1, so their validation scores are slightly optimistic; held-out test results: comparison\_table\_test.pdf. $\uparrow$/$\downarrow$: higher/lower is better. $^{\ast}$: significant change vs.\ the baseline, up or down (paired bootstrap, $p<0.05$; 95\% CIs are about $\pm$4 points on macro F1, so 1--2 point differences without $^{\ast}$ are not meaningful). $^{\dagger}$: mean of 3 runs (seeds 42, 1, 2; static PTQ: 3 calibration sets), $^{\ast}$ only if significant in all 3 in the same direction; other rows: seed 42. Bal.\ Acc.\ = macro recall; Mel.\ Rec.\ = melanoma recall.
-\item[] Speed: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript; batch 1, median of 200 runs, median of 3 interleaved repeats, 1 thread. FP32 latency varied from 50.6 to 54.0\,ms between the 16 timing sessions, so speed-up and $\Delta$Energy are against the FP32 model timed in the same session. GFLOPs are counted on the FP32 graph (INT8 runs the same operations in INT8). Energy: CodeCarbon estimate per 1{,}000 images (no power counter; it follows run time); differences below about 5\% are noise.
+\item[] Speed: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript; batch 1, median of 200 runs, median of 3 interleaved repeats, 1 thread. FP32 latency varied from 50.6 to 54.0\,ms between the 17 timing sessions, so speed-up and $\Delta$Energy are against the FP32 model timed in the same session. GFLOPs are counted on the FP32 graph (INT8 runs the same operations in INT8). Energy: CodeCarbon estimate per 1{,}000 images (no power counter; it follows run time); differences below about 5\% are noise.
 \item[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.
 \item[b] Zeros are still stored and computed (dense kernels), so no gain in size or speed. Non-zero parameters: 7.83/5.59/3.36/1.13\,M at 30/50/70/90\%.
 \item[c] Removing the residual branch of a block with an identity shortcut is removing the block, so 1--4 branches are the models of 1--4 blocks; 5--8 also remove downsampling blocks (their 1$\times$1 shortcut is kept).
 \item[d] Tucker-2 was run after the first test evaluation, settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum).
 \item[e] Pruning + INT8: seed 42 only, run after the first test evaluation, settings fixed beforehand (evaluation/test\_protocol.md, addendum). In Table~\ref{tab:compression-comparison}: the pruning setting chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every combination is in the detail tables.
+\item[f] Channel SVD: seed 42 only, run after the test evaluations, not yet scored on the test split. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting, as for spatial SVD and Tucker-2.
 \end{tablenotes}
 \end{threeparttable}
 \end{sidewaystable}
@@ -487,6 +490,12 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \quad 2$\times$ fewer MACs$^{\dagger}$ & 81.1 & 73.4 & 71.8 & 96.2 & 71.3 & 19.3 & 4.78 & 1.94 & 32.6 & 1.56 & 57 & 2.54 & $-$24 \\
 \quad 3$\times$ fewer MACs & 80.6 & 75.2 & 72.5 & 96.2 & 77.5$^{\ast}$ & 12.4 & 3.07 & 1.40 & 27.4 & 1.85 & 51 & 2.27 & $-$32 \\
 \addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{Channel SVD of the block convs, after fine-tuning$^{f}$}} \\
+\quad 1.25$\times$ fewer MACs & 81.5 & 71.8 & 71.3 & 96.2 & 72.8$^{\ast}$ & 32.9 & 8.20 & 2.93 & 43.1 & 1.20 & 68 & 3.15 & $-$9 \\
+\quad 1.5$\times$ fewer MACs & 82.3 & 70.8 & 72.0 & 96.6 & 75.7$^{\ast}$ & 26.8 & 6.68 & 2.52 & 38.9 & 1.33 & 62 & 2.85 & $-$17 \\
+\quad 2$\times$ fewer MACs & 81.1 & 70.8 & 71.0 & 96.4 & 72.3$^{\ast}$ & 19.5 & 4.86 & 1.94 & 36.4 & 1.42 & 56 & 2.58 & $-$25 \\
+\quad 3$\times$ fewer MACs & 79.6$^{\ast}$ & 70.5 & 69.8 & 95.9 & 74.0$^{\ast}$ & 13.1 & 3.26 & 1.41 & 28.6 & 1.81 & 49 & 2.29 & $-$33 \\
+\addlinespace[3pt]
 \multicolumn{14}{@{}l}{\textit{Combined with INT8 (W8A8)}} \\
 \quad SVD 2$\times$ + static PTQ (final model)$^{\dagger}$ & 80.7 & 71.2 & 70.3 & 96.2 & 70.3 & 5.6 & 5.35 & 1.95 & 5.1 & 10.07 & 47 & 0.32 & $-$90 \\
 \quad SVD 2$\times$ + QAT$^{\dagger}$ & 81.9 & 68.3 & 69.8 & 96.1 & 69.0 & 5.6 & 5.35 & 1.95 & 5.1 & 10.06 & 47 & 0.32 & $-$90 \\
@@ -496,6 +505,7 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \begin{tablenotes}[flushleft]
 \scriptsize
 \item[d] Tucker-2 was run after the first test evaluation, settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum).
+\item[f] Channel SVD: seed 42 only, run after the test evaluations, not yet scored on the test split. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting, as for spatial SVD and Tucker-2.
 \end{tablenotes}
 \end{threeparttable}
 \end{sidewaystable}
