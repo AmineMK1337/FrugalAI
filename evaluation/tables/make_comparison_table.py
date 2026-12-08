@@ -600,12 +600,16 @@ def detail_groups():
     ]
 
 
-def metric_table(caption, label, groups, notes, bold=False):
-    """One landscape table with SHORT_COLUMNS. bold: best method value per column in bold."""
+def metric_table(caption, label, groups, notes, bold=False, columns=None, portrait=False, size="\\footnotesize",
+                 tabcolsep="4pt", arraystretch="1.15"):
+    """One table (landscape by default) with SHORT_COLUMNS or `columns`. bold: best method value per column in bold."""
+    columns = columns or SHORT_COLUMNS
+    n_perf = sum(1 for c in columns if c[4])
+    ncol = 1 + len(columns)
     best = {}
     if bold:
         methods = [m for _, items in groups for _, m, kind in items if kind == "method"]
-        for key, _, direction, f, _ in SHORT_COLUMNS:
+        for key, _, direction, f, _ in columns:
             values = [f(m.row[key]) for m in methods]
             nums = [float(v.replace("$", "")) for v in values]  # "$-$12" -> "-12"
             target = max(nums) if direction == "max" else min(nums)
@@ -622,31 +626,33 @@ def metric_table(caption, label, groups, notes, bold=False):
     out = []
     w = out.append
     w(f"% ---------------------------------------------------------------- Table: {label}")
-    w("\\begin{sidewaystable}")
+    env = "table" if portrait else "sidewaystable"
+    w(f"\\begin{{{env}}}" + ("[p]" if portrait else ""))
     w("\\centering")
     w(f"\\caption{{{caption}}}")
     w(f"\\label{{{label}}}")
-    w("\\footnotesize")
-    w("\\setlength{\\tabcolsep}{4pt}")
-    w("\\renewcommand{\\arraystretch}{1.15}")
+    w(size)
+    w(f"\\setlength{{\\tabcolsep}}{{{tabcolsep}}}")
+    w(f"\\renewcommand{{\\arraystretch}}{{{arraystretch}}}")
     w("\\begin{threeparttable}")
-    w("\\begin{tabular}{@{}l" + "c" * len(SHORT_PERF) + "c" * len(SHORT_EFF) + "@{}}")
+    w("\\begin{tabular}{@{}l" + "c" * len(columns) + "@{}}")
     w("\\toprule")
-    a, b = 2, 1 + len(SHORT_PERF)
-    w(f" & \\multicolumn{{{len(SHORT_PERF)}}}{{c}}{{\\textbf{{Performance}} (\\%, macro-averaged)}}"
-      f" & \\multicolumn{{{len(SHORT_EFF)}}}{{c}}{{\\textbf{{Efficiency}} (CPU, batch 1) and \\textbf{{energy}} "
-      "(estimated)} \\\\")
-    w(f"\\cmidrule(lr){{{a}-{b}}} \\cmidrule(l){{{b + 1}-{SHORT_NCOL}}}")
-    heads = ["\\textbf{Model}"] + [f"\\makecell{{{h}\\,{ARROW[d]}}}" for _, h, d, _, _ in SHORT_COLUMNS]
+    a, b = 2, 1 + n_perf
+    w(f" & \\multicolumn{{{n_perf}}}{{c}}{{\\textbf{{Performance}} (\\%, macro-averaged)}}"
+      f" & \\multicolumn{{{len(columns) - n_perf}}}{{c}}{{"
+      + ("\\makecell{\\textbf{Efficiency} (CPU, batch 1)\\\\and \\textbf{energy} (estimated)}" if portrait else
+         "\\textbf{Efficiency} (CPU, batch 1) and \\textbf{energy} (estimated)") + "} \\\\")
+    w(f"\\cmidrule(lr){{{a}-{b}}} \\cmidrule(l){{{b + 1}-{ncol}}}")
+    heads = ["\\textbf{Model}"] + [f"\\makecell{{{h}\\,{ARROW[d]}}}" for _, h, d, _, _ in columns]
     w(" & ".join(heads) + " \\\\")
     w("\\midrule")
     for title, items in groups:
         if title:
             w("\\addlinespace[3pt]")
-            w(f"\\multicolumn{{{SHORT_NCOL}}}{{@{{}}l}}{{\\textit{{{title}}}}} \\\\")
+            w(f"\\multicolumn{{{ncol}}}{{@{{}}l}}{{\\textit{{{title}}}}} \\\\")
         for lab, model, kind in items:
             text = ("" if kind == "base" else "\\quad ") + lab + (AVG if model.averaged else "")
-            cells = [text] + [cell(model, kind, key, f, is_perf) for key, _, _, f, is_perf in SHORT_COLUMNS]
+            cells = [text] + [cell(model, kind, key, f, is_perf) for key, _, _, f, is_perf in columns]
             w(("\\rowcolor{gray!12} " if kind == "base" else "") + " & ".join(cells) + " \\\\")
     w("\\bottomrule")
     w("\\end{tabular}")
@@ -658,9 +664,69 @@ def metric_table(caption, label, groups, notes, bold=False):
             w(f"\\item{note}")
     w("\\end{tablenotes}")
     w("\\end{threeparttable}")
-    w("\\end{sidewaystable}")
+    w(f"\\end{{{env}}}")
     w("")
     return out
+
+
+# ================================================================ Table: one-page overview of every experiment
+OVERVIEW_HEADS = {"latency_median_ms_1t": "Lat.\\\\1T (ms)", "speedup_vs_fp32_1t": "Speed-\\\\up 1T",
+                  "gflops": "GFL-\\\\OPs", "energy_wh_per_1000_change_vs_fp32_pct": "$\\Delta$En.\\\\(\\%)"}
+OVERVIEW_COLUMNS = [(k, OVERVIEW_HEADS.get(k, h), d, f, p) for k, h, d, f, p in SHORT_COLUMNS
+                    if k not in ("peak_memory_mb_1t", "energy_wh_per_1000")]
+
+
+def overview_groups():
+    """Every setting of every method on one page; pruning + INT8 only at the three chosen pruning settings."""
+    return [
+        (None, [("FP32 baseline (ResNet-18)", Model("Q", "fp32"), "base"),
+                ("FP32 control (+10 epochs)", Model("F", "control", multi=True), "ref")]),
+        ("Quantization (INT8)", [
+            ("Weight-only, per-tensor$^{a}$", Model("Q", "weight_only_per_tensor"), "method"),
+            ("Weight-only, per-channel$^{a}$", Model("Q", "weight_only_per_channel"), "method"),
+            ("Static PTQ (W8A8)", Model("Q", "ptq_static", ptq=not TEST), "method"),
+            ("QAT (W8A8)", Model("QS", names=QAT_RUNS), "method")]),
+        ("Unstructured pruning (zeroed$^{b}$)", [
+            (f"{s}\\% of weights", Model("U", f"sparse{s}", multi=True) if s == 70 else Model("U", f"sparse{s}_seed42"),
+             "method") for s in (30, 50, 70, 90)]),
+        ("Filter pruning (filters removed)", [
+            (f"{r}\\% of filters", Model("F", f"pruned{r}", multi=True) if r == 10 else Model("F", f"pruned{r}_seed42"),
+             "method") for r in (10, 20, 30, 40)]),
+        ("Whole-block pruning", [
+            (f"{k} block{'s' if k > 1 else ''}", Model(pairs=block_runs(k)), "method") for k in range(1, 6)]),
+        ("Residual-branch pruning$^{c}$", [
+            (f"{k} branches", Model(pairs=branch_runs(k)), "method") for k in range(5, 9)]),
+        ("Low rank: spatial SVD", [
+            (f"{label}$\\times$ fewer MACs", svd_model(t), "method") for t, label in SVD_TARGETS]),
+        ("Low rank: Tucker-2$^{d}$", [
+            (f"{label}$\\times$ fewer MACs", tucker_model(t), "method") for t, label in ((200, "2"), (300, "3"))]),
+        *([("Low rank: channel SVD$^{f}$", [
+            (f"{label}$\\times$ fewer MACs", channel_model(t), "method") for t, label in SVD_TARGETS])]
+          if "C" in DATA else []),
+        ("Combined with INT8 (W8A8; PTQ = static PTQ)", [
+            ("\\textbf{Spatial SVD 2$\\times$ + PTQ (final)}",
+             Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
+            ("Spatial SVD 2$\\times$ + QAT", Model("I", names=[f"svd200_seed{s}_qat" for s in SEEDS]), "method"),
+            ("Tucker-2 2$\\times$ + PTQ$^{d}$", Model("T", names=[f"tucker200_seed{s}_ptq" for s in SEEDS]),
+             "method"),
+            ("Unstructured 70\\% + PTQ$^{e}$", Model("PU", "sparse70_seed42_ptq"), "method"),
+            ("Filter 10\\% + PTQ$^{e}$", Model("PF", "pruned10_seed42_ptq"), "method"),
+            ("2 blocks + QAT$^{e}$", Model("PB", "blocks2_seed42_qat"), "method")]),
+    ]
+
+
+def table_overview():
+    split = (f"held-out test split ($n={N_IMAGES}$)" if TEST else f"validation split ($n={N_IMAGES}$), used for every "
+             "choice")
+    caption = (f"All experiments on one page: every setting of every method, {split}. Pruned and factorized models "
+               "after fine-tuning; pruning + INT8 at the three chosen pruning settings only (all of them: "
+               "Table~\\ref{tab:pruned-int8}). \\textbf{Bold}: best compressed model in the column.")
+    note = ("[] $^{\\ast}$: significant change vs.\\ the baseline (paired bootstrap, $p<0.05$). "
+            f"{AVG}: mean of seeds 42, 1, 2{'' if TEST else ' (static PTQ: 3 calibration sets)'}; other rows: seed 42. "
+            "Speed: CPU, batch 1, 1 thread; speed-up and $\\Delta$Energy vs.\\ the FP32 model timed in the same "
+            "session; $\\Delta$En.: change in energy per image. Notes $^{a}$--$^{f}$: Table~\\ref{tab:compression-comparison}; more columns: the detail tables.")
+    return metric_table(caption, "tab:overview", overview_groups(), [note], bold=True, columns=OVERVIEW_COLUMNS,
+                        portrait=True, size="\\scriptsize", tabcolsep="2.8pt", arraystretch="1.15")
 
 
 def table_notes():
@@ -954,7 +1020,7 @@ def main():
     lines = (["% Generated by evaluation/tables/make_comparison_table.py -- do not edit by hand.",
               "% Needs in the preamble: booktabs, makecell, threeparttable, rotating, tabularx, amssymb,",
               "% \\usepackage[table]{xcolor} and \\newcolumntype{L}{>{\\raggedright\\arraybackslash}X}", ""]
-             + table_setup() + table_variants() + table_val_test() + table_main() + table_pruned_quant() + ([] if TEST else table_before_after())
+             + table_overview() + table_setup() + table_variants() + table_val_test() + table_main() + table_pruned_quant() + ([] if TEST else table_before_after())
              + table_seeds())
     name = "comparison_table_test" if TEST else "comparison_table"
     (HERE / f"{name}.tex").write_text("\n".join(lines) + "\n")
