@@ -57,3 +57,6 @@ low_rank/tucker2/results/*/work/
 pruning/quantized/models/
 # channel-wise SVD models (low_rank/channel_svd/compress_channel_svd.py)
 low_rank/channel_svd/models/
+# CP speed check: random-weight TorchScript models and timing scratch
+low_rank/cp/models/
+low_rank/cp/results/work/
