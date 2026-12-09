@@ -72,7 +72,7 @@
 \end{tabular}
 \begin{tablenotes}[flushleft]
 \scriptsize
-\item[] $^{\ast}$: significant change vs.\ the baseline (paired bootstrap, $p<0.05$). $^{\dagger}$: mean of seeds 42, 1, 2; other rows: seed 42. Speed: CPU, batch 1, 1 thread; speed-up and $\Delta$Energy vs.\ the FP32 model timed in the same session; $\Delta$En.: change in energy per image. Notes $^{a}$--$^{f}$: Table~\ref{tab:compression-comparison}; more columns: the detail tables.
+\item[] $^{\ast}$: significant change vs.\ the baseline (paired bootstrap, $p<0.05$). $^{\dagger}$: mean of seeds 42, 1, 2; other rows: seed 42. Speed: CPU, batch 1, 1 thread; speed-up and $\Delta$Energy vs.\ the FP32 model timed in the same session; $\Delta$En.: change in energy per image. Notes $^{a}$--$^{g}$: Table~\ref{tab:compression-comparison}; more columns: the detail tables.
 \end{tablenotes}
 \end{threeparttable}
 \end{table}
@@ -117,7 +117,7 @@ GPU time & 17.9 min & $\approx$3.3 min per run & 5.0 min \\
 \caption{What each model in the result tables is. \emph{Retrained}: epochs of training after compression (recipe in Table~\ref{tab:setup}).}
 \label{tab:variants}
 \footnotesize
-\renewcommand{\arraystretch}{1.1}
+\renewcommand{\arraystretch}{1.0}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{4.1cm}L>{\centering\arraybackslash}p{1.45cm}@{}}
 \toprule
 \textbf{Model} & \textbf{What changes} & \textbf{Settings} & \makecell{\textbf{Re-}\\\textbf{trained}} \\
@@ -136,6 +136,7 @@ Residual-branch pruning & The two convolutions of a block removed, its shortcut 
 Spatial SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3{\times}1$ conv to $r$ channels followed by a $1{\times}3$ conv. & Factors fitted on the layer's real inputs/outputs (whitened SVD + least-squares refit, 2{,}000 training images); per-layer ranks chosen greedily for 1.25/1.5/2/3$\times$ fewer MACs in the block convs; BatchNorm re-estimated before fine-tuning. & 10 ep. \\
 Tucker-2 (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $1{\times}1$ conv to $R_1$ channels, a $3{\times}3$ conv to $R_2$ channels and a $1{\times}1$ conv back. & Same calibration images, rank selection (2/3$\times$ fewer MACs), BatchNorm re-estimation and fine-tuning as spatial SVD; factors fitted on real inputs/outputs (whitened SVD of the input side, output eigenvectors, least-squares refit). Run after the test evaluation of the other models. & 10 ep. \\
 Channel SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3{\times}3$ conv to $r$ channels followed by a $1{\times}1$ conv back. & Same calibration images, rank selection (1.25/1.5/2/3$\times$ fewer MACs), BatchNorm re-estimation and fine-tuning as spatial SVD; $1{\times}1$ weights = top-$r$ eigenvectors of the layer's real outputs (the best rank-$r$ fit for those data, no refit). Seed 42; run after the test evaluations. & 10 ep. \\
+CP (low rank) & Each block $3{\times}3$ conv replaced by four: $1{\times}1$ to $R$ channels, $3{\times}1$ and $1{\times}3$ depthwise, $1{\times}1$ back. & As channel SVD (2/3$\times$ fewer MACs); factors from CP-ALS on the weights, last $1{\times}1$ conv refitted on real outputs. Seed 42; after the test evaluations. & 10 ep. \\
 Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then quantized to W8A8. & Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT above, starting from the PTQ ranges. & PTQ: no; QAT: 10 ep. \\
 Tucker-2 2$\times$ + INT8 & The fine-tuned Tucker-2 2$\times$ model, then static PTQ (W8A8). & Same recipe and calibration images as SVD 2$\times$ + static PTQ, no training. & No \\
 Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then weight-only INT8, static PTQ or QAT. & Exactly the recipes above (same calibration images); a removed downsampling branch is fused into one Conv-ReLU. Unstructured: zeros kept in INT8 (and during QAT). Table~\ref{tab:pruned-int8}. & PTQ: no; QAT: 10 ep. \\

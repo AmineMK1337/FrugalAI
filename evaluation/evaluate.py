@@ -48,6 +48,11 @@ nn.Sequential(3x3 C->r, 1x1 r->N) (low_rank/channel_svd/models/); fuse_tucker fo
   python evaluation/evaluate.py --models fp32 csvd200_seed42_recal csvd200_seed42 ... \
       --results-dir low_rank/channel_svd/results/evaluation
 
+CP decomposition (low_rank/cp/): cp<100*t>_seed<s> and cp<100*t>_seed<s>_recal, block 3x3 convs as
+nn.Sequential(1x1 C->R, 3x1 depthwise, 1x3 depthwise, 1x1 R->N) (low_rank/cp/models/); fuse_tucker folds each BatchNorm
+into the last 1x1 conv:
+  python evaluation/evaluate.py --models fp32 cp200_seed42_recal cp200_seed42 ... --results-dir low_rank/cp/results/evaluation
+
 Usage: python evaluation/evaluate.py [--split validation|test] [--repeats 3] [--country TUN] [--models ...]
        [--results-dir DIR] [--device cpu|cuda] [--efficiency-from DIR]
 
@@ -97,6 +102,7 @@ RESIDUAL_BRANCH = ROOT / "pruning" / "structured" / "residual_branch"
 LOW_RANK = ROOT / "low_rank" / "spatial_svd"
 TUCKER = ROOT / "low_rank" / "tucker2"
 CHANNEL_SVD = ROOT / "low_rank" / "channel_svd"
+CP = ROOT / "low_rank" / "cp"
 PRUNED_QUANT = ROOT / "pruning" / "quantized"  # pruned models + INT8
 RESULTS = HERE / "results"
 sys.path[:0] = [str(PROJECT / "src"), str(WEIGHT_ONLY)]
@@ -197,9 +203,10 @@ _svd_spec.loader.exec_module(svd_layers)  # no side effects: decomposition helpe
 
 
 def is_tucker(conv):
-    """A Tucker-2 chain Sequential(1x1, 3x3, 1x1) or a channel-SVD pair Sequential(3x3, 1x1): convs only, the last one
-    1x1, so the BatchNorm folds into it. (A spatial-SVD pair ends with a 1x3 conv and is fused by fuse_decomposed.)"""
-    return isinstance(conv, torch.nn.Sequential) and len(conv) in (2, 3) and \
+    """A Tucker-2 chain Sequential(1x1, 3x3, 1x1), a channel-SVD pair Sequential(3x3, 1x1) or a CP chain
+    Sequential(1x1, 3x1 depthwise, 1x3 depthwise, 1x1): convs only, the last one 1x1, so the BatchNorm folds into it.
+    (A spatial-SVD pair ends with a 1x3 conv and is fused by fuse_decomposed.)"""
+    return isinstance(conv, torch.nn.Sequential) and len(conv) in (2, 3, 4) and \
         all(isinstance(m, torch.nn.Conv2d) for m in conv) and conv[-1].kernel_size == (1, 1)
 
 
@@ -227,7 +234,7 @@ def fuse_tucker(model):
 
 def fused_module_torchscript(module):
     svd_layers.fuse_decomposed(module.eval())  # no-op unless block convs are spatial-SVD pairs
-    fuse_tucker(module)  # no-op unless block convs are Tucker-2 chains or channel-SVD pairs
+    fuse_tucker(module)  # no-op unless block convs are Tucker-2 chains, channel-SVD pairs or CP chains
     module.eval().fuse_model()
     fuse_sequentials(module)
     with torch.no_grad():
@@ -302,6 +309,15 @@ for _path in sorted((CHANNEL_SVD / "models").glob("csvd*_seed*_selected.pt")):  
             MODELS[_name + _stage] = dict(
                 state=None, module=saved_module(_file), unfused=saved_module(_file), file=_file,
                 note=f"FP32, channel-wise SVD of the block 3x3 convs (target {int(_name[4:].split('_')[0]) / 100}x "
+                     "MACs), " + ("BatchNorm recalibrated, not fine-tuned" if _stage else "best validation macro F1 epoch"))
+
+for _path in sorted((CP / "models").glob("cp*_seed*_selected.pt")):  # cp<100t>_seed<s>
+    _name = _path.name[:-len("_selected.pt")]
+    for _stage, _file in (("", _path), ("_recal", _path.with_name(f"{_name}_recal.pt"))):
+        if _file.exists():
+            MODELS[_name + _stage] = dict(
+                state=None, module=saved_module(_file), unfused=saved_module(_file), file=_file,
+                note=f"FP32, CP decomposition of the block 3x3 convs (target {int(_name[2:].split('_')[0]) / 100}x "
                      "MACs), " + ("BatchNorm recalibrated, not fine-tuned" if _stage else "best validation macro F1 epoch"))
 
 _PRUNED_SOURCE = {"sparse": UNSTRUCTURED, "pruned": PRUNING, "blocks": WHOLE_BLOCK, "branches": RESIDUAL_BRANCH}
@@ -485,10 +501,11 @@ def check_against_earlier_results(overall):
                 sys.exit(f"CHECK FAILED: {name} {metric} differs from {PRUNED_QUANT}/results")
         print(f"{name}: performance equals the result saved when it was made", flush=True)
     for name in (n for n in MODELS if n.startswith(("pruned", "control", "sparse", "blocks", "branches", "svd",
-                                                     "tucker", "csvd")) and not n.endswith(("_ptq", "_qat", "_wo"))):
+                                                     "tucker", "csvd", "cp")) and not n.endswith(("_ptq", "_qat", "_wo"))):
         # saved by prune.py from GPU logits: a prediction near a tie may flip on the CPU, so allow 2 images
         source = RESIDUAL_BRANCH if name.startswith("branches") else LOW_RANK if name.startswith("svd") else \
             TUCKER if name.startswith("tucker") else CHANNEL_SVD if name.startswith("csvd") else \
+            CP if name.startswith("cp") else \
             {"sparse": UNSTRUCTURED, "blocks": WHOLE_BLOCK}.get(name[:6], PRUNING)
         run, stage = (name[:-len("_recal")], "bn_recalibrated") if name.endswith("_recal") else (name, "selected")
         saved = pd.read_csv(source / "results" / run / "metrics.csv")
@@ -833,6 +850,8 @@ def finish(args, split, y, classes, fused_check, tracked, hashes):
                       "fuse_tucker (BN folded into the last conv of the chain) + fuse_model(), torch.jit.trace",
             "csvd": "whole saved FP32 module, block 3x3 convs as Sequential(3x3, 1x1) (low_rank/channel_svd/models), "
                     "fuse_tucker (BN folded into the 1x1 conv) + fuse_model(), torch.jit.trace",
+            "cp": "whole saved FP32 module, block 3x3 convs as Sequential(1x1, 3x1 dw, 1x3 dw, 1x1) (low_rank/cp/models), "
+                  "fuse_tucker (BN folded into the last 1x1 conv) + fuse_model(), torch.jit.trace",
             "tucker_ptq": "saved fused INT8 TorchScript (torch.jit.script) from low_rank/tucker2/ptq_tucker2.py, "
                           "loaded as is",
             "svd_ptq": "saved fused INT8 TorchScript (torch.jit.script) from low_rank/spatial_svd/quantize_ptq.py, "

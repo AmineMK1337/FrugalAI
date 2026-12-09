@@ -1,0 +1,110 @@
+{
+  "split": "validation",
+  "n_images": 1532,
+  "classes": [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "vasc"
+  ],
+  "device": "cpu",
+  "efficiency_and_environment": "measured in this session (CPU)",
+  "format": "fused + TorchScript",
+  "format_details": {
+    "fp32": "weights in torchvision.models.quantization.resnet18 (quantize=False), fuse_model(), torch.jit.trace",
+    "weight_only_per_channel": "dequantized to FP32, then as fp32",
+    "weight_only_per_tensor": "dequantized to FP32, then as fp32",
+    "ptq_static": "saved fused INT8 TorchScript (torch.jit.script), loaded as is",
+    "qat": "saved fused INT8 TorchScript (torch.jit.script), loaded as is",
+    "pruned / control": "whole saved FP32 module (pruning/structured/filter/models), fuse_model(), torch.jit.trace",
+    "sparse": "whole saved FP32 module with exact zeros (pruning/unstructured/models), fuse_model(), torch.jit.trace; dense kernels",
+    "blocks": "whole saved FP32 module, removed blocks are nn.Identity (pruning/structured/whole_block/models), fuse_model() + Conv-BN(-ReLU) Sequential fusion, torch.jit.trace",
+    "svd": "whole saved FP32 module, block 3x3 convs as Sequential(3x1, 1x3) (low_rank/spatial_svd/models), svd_layers.fuse_decomposed (BN folded into the conv before it) + fuse_model(), torch.jit.trace",
+    "pruned + wo": "pruned FP32 module with weights rebuilt from its weight-only INT8 file, then as the pruned model",
+    "pruned + ptq / qat": "saved fused INT8 TorchScript (torch.jit.script) from pruning/quantized/quantize_pruned.py, loaded as is",
+    "tucker": "whole saved FP32 module, block 3x3 convs as Sequential(1x1, 3x3, 1x1) (low_rank/tucker2/models), fuse_tucker (BN folded into the last conv of the chain) + fuse_model(), torch.jit.trace",
+    "csvd": "whole saved FP32 module, block 3x3 convs as Sequential(3x3, 1x1) (low_rank/channel_svd/models), fuse_tucker (BN folded into the 1x1 conv) + fuse_model(), torch.jit.trace",
+    "cp": "whole saved FP32 module, block 3x3 convs as Sequential(1x1, 3x1 dw, 1x3 dw, 1x1) (low_rank/cp/models), fuse_tucker (BN folded into the last 1x1 conv) + fuse_model(), torch.jit.trace",
+    "tucker_ptq": "saved fused INT8 TorchScript (torch.jit.script) from low_rank/tucker2/ptq_tucker2.py, loaded as is",
+    "svd_ptq": "saved fused INT8 TorchScript (torch.jit.script) from low_rank/spatial_svd/quantize_ptq.py, loaded as is"
+  },
+  "models": [
+    "fp32",
+    "cp200_seed42_recal",
+    "cp200_seed42",
+    "cp300_seed42_recal",
+    "cp300_seed42"
+  ],
+  "fused_vs_unfused_check": [
+    {
+      "model": "fp32",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.47955322265625e-05,
+      "max_abs_probability_difference": 5.245208740234375e-06
+    },
+    {
+      "model": "cp200_seed42_recal",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.075599670410156e-05,
+      "max_abs_probability_difference": 8.52346420288086e-06
+    },
+    {
+      "model": "cp200_seed42",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.765655517578125e-05,
+      "max_abs_probability_difference": 4.410743713378906e-06
+    },
+    {
+      "model": "cp300_seed42_recal",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 3.62396240234375e-05,
+      "max_abs_probability_difference": 7.748603820800781e-06
+    },
+    {
+      "model": "cp300_seed42",
+      "n_images": 1532,
+      "identical_predictions_pct": 100.0,
+      "max_abs_logit_difference": 2.5391578674316406e-05,
+      "max_abs_probability_difference": 5.513429641723633e-06
+    }
+  ],
+  "cpu": "Intel(R) Xeon(R) Gold 6348 CPU @ 2.60GHz",
+  "logical_cpus": 32,
+  "threads": [
+    1,
+    4
+  ],
+  "threads_main": 1,
+  "interop_threads": 1,
+  "repeats": 3,
+  "warmup_runs": 30,
+  "latency_runs": 200,
+  "throughput_batch_size": 32,
+  "peak_memory": "psutil RSS, sampled every 1 ms during load + warm-up",
+  "energy_threads": 1,
+  "energy_min_seconds": 60,
+  "bootstrap_resamples": 1000,
+  "bootstrap_seed": 0,
+  "quantized_engine": "x86",
+  "flops_counted_on": "fused FP32 architecture, for every model",
+  "torch": "2.12.0+cu126",
+  "python": "3.11.6",
+  "country_for_co2e": "TUN",
+  "date_utc": "2026-12-09T15:15:10+00:00",
+  "sha256": {
+    "fp32": "1233528ddb3f0ebab9eeae6dae36acbc98292cc9aa34dadb7e553d5852077927",
+    "cp200_seed42_recal": "12b80be36696f97a242aeaf0898b5a60a6582c9dbc8bc1be3faeb0233ba69e99",
+    "cp200_seed42": "12c4fc2a90dc57ccfeca706c602d33bc27d28ace5687d49ec4eaddd529844fe5",
+    "cp300_seed42_recal": "388941a2aa9b5995bc2052887f9f4863848f3bf76fbf6ccedacc17acdb795fd8",
+    "cp300_seed42": "3a0228fec74192a3394bc731c12ba583173441d52d336b40d15b940627a4324c",
+    "split_csv": "d7b17a1900f233db66a2e76d66eea333863404c53ea4fa2c154dbecd6cfe4f82",
+    "config": "da7f6b852cd0d4a6d7715ee26a768c614f7cab1b14af562546360a9f4409f73e"
+  }
+}

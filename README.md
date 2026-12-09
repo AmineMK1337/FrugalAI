@@ -1,6 +1,6 @@
 # FrugalAI
 
-Skin-lesion classification on HAM 10000 with a fine-tuned ResNet-18. This page summarizes the work so far: the data split, fine-tuning, and the evaluation of the FP32 baseline against its INT8 versions: weight-only quantization, per-channel and per-tensor ([quantization/ptq/weight_only/](quantization/ptq/weight_only/)), static post-training quantization ([quantization/ptq/static/](quantization/ptq/static/)), and quantization-aware training ([quantization/qat/](quantization/qat/)), plus four pruning methods in FP32: structured filter pruning ([pruning/structured/filter/](pruning/structured/filter/)), unstructured weight pruning ([pruning/unstructured/](pruning/unstructured/)), whole-block pruning ([pruning/structured/whole_block/](pruning/structured/whole_block/)) and residual-branch pruning ([pruning/structured/residual_branch/](pruning/structured/residual_branch/)), and three low-rank methods in FP32: spatial SVD ([low_rank/spatial_svd/](low_rank/spatial_svd/)), Tucker-2 ([low_rank/tucker2/](low_rank/tucker2/)) and channel-wise SVD ([low_rank/channel_svd/](low_rank/channel_svd/)), all in section 13. Section 12 compares all of them, and section 14 combines the best low-rank model with INT8 quantization; a paper-style comparison of every method is in [evaluation/tables/comparison_table.pdf](evaluation/tables/comparison_table.pdf).
+Skin-lesion classification on HAM 10000 with a fine-tuned ResNet-18. This page summarizes the work so far: the data split, fine-tuning, and the evaluation of the FP32 baseline against its INT8 versions: weight-only quantization, per-channel and per-tensor ([quantization/ptq/weight_only/](quantization/ptq/weight_only/)), static post-training quantization ([quantization/ptq/static/](quantization/ptq/static/)), and quantization-aware training ([quantization/qat/](quantization/qat/)), plus four pruning methods in FP32: structured filter pruning ([pruning/structured/filter/](pruning/structured/filter/)), unstructured weight pruning ([pruning/unstructured/](pruning/unstructured/)), whole-block pruning ([pruning/structured/whole_block/](pruning/structured/whole_block/)) and residual-branch pruning ([pruning/structured/residual_branch/](pruning/structured/residual_branch/)), and four low-rank methods in FP32: spatial SVD ([low_rank/spatial_svd/](low_rank/spatial_svd/)), Tucker-2 ([low_rank/tucker2/](low_rank/tucker2/)), channel-wise SVD ([low_rank/channel_svd/](low_rank/channel_svd/)) and CP decomposition ([low_rank/cp/](low_rank/cp/)), all in section 13. Section 12 compares all of them, and section 14 combines the best low-rank model with INT8 quantization; a paper-style comparison of every method is in [evaluation/tables/comparison_table.pdf](evaluation/tables/comparison_table.pdf).
 
 Status: quantization, pruning and low-rank factorization (spatial SVD) are done, each on its own, and the first combination, spatial SVD 2× + INT8 static PTQ, gives the fastest and smallest model so far (section 14: 10× faster, 8× smaller). The chosen setting of every method is confirmed on 3 seeds (see [Seed coverage](#seed-coverage) in section 12). Sections 4–14 are on the **validation** split, which was used for every choice. All models were then evaluated once on the held-out **test** split (section 15): the final model, **spatial SVD 2× + INT8 static PTQ**, keeps the FP32 macro F1 and balanced accuracy on test.
 
@@ -27,6 +27,7 @@ low_rank/
                                 results/evaluation_int8/
   tucker2/                      Tucker-2: speed check, fine-tuning, INT8 PTQ, evaluation
   channel_svd/                  channel-wise SVD of the block convs; results/evaluation/
+  cp/                           CP decomposition: speed check, training; results/evaluation/
 evaluation/                     shared by every technique
   evaluate.py                   the CPU evaluation protocol (section 5)
   plot_results.py               the evaluation plots
@@ -543,6 +544,29 @@ The three low-rank methods at the same targets (validation macro F1, speed-up on
 - **Between the other two methods:** as accurate as spatial SVD up to 2× and slightly faster at every target; clearly better at 3× (69.8 vs 67.1). Below Tucker-2 in both macro F1 and speed at 2× and 3×: two convs per layer instead of three does not make it faster, because Tucker-2 also shrinks the input channels of its 3×3 core.
 - **Limits:** one seed and no test result yet; Tucker-2 showed that a validation lead of 1–2 points may not hold on test (section 13 above). Combining with INT8 was not tried.
 
+### CP decomposition (validation only)
+
+The fourth low-rank method, run after channel SVD. FP32 only, seed 42 only, **not scored on the test split**; it does not replace the final model. Details, per-layer ranks and a pipeline figure: [low_rank/cp/README.md](low_rank/cp/README.md).
+
+**Method** (Lebedev et al., 2015): each block 3×3 conv (C → N) becomes four convs with no nonlinearity between them: a 1×1 conv C → R, a 3×1 and a 1×3 depthwise conv on R channels, and a 1×1 conv R → N. The factors come from a CP decomposition of rank R of the 3×3 weight tensor, fitted by CP-ALS (own implementation, float64, at most 200 sweeps); the last 1×1 conv is then refitted by least squares on the real outputs of the original conv. CP has no exact full rank, so each 4-conv chain is checked instead to equal a plain conv with the CP-reconstructed weight (all 16 layers: ≤ 3.4e-7). Everything else is shared with spatial SVD and channel SVD: the same 16 block convs and 2,000 calibration train images, greedy per-layer rank selection, BatchNorm recalibration and fine-tuning (10 epochs, best validation macro F1 kept). Targets 2× and 3× fewer MACs in the block convs (achieved 2.01× and 3.02×). Ranks go up to 1,152 on 512-channel layers, because the depthwise convs cost almost no MACs.
+
+**Speed check first** (random weights, as for Tucker-2, [results/speed_check.md](low_rank/cp/results/speed_check.md)): CP was no faster than the other three methods on 1 thread and slower than FP32 on 4 threads (0.76× at 2×). It was trained anyway to complete the accuracy comparison.
+
+Code: [compress_cp.py](low_rank/cp/compress_cp.py) (rank search about 80 min on the GPU, then about 6 min per target); evaluation with [evaluate.py](evaluation/evaluate.py) (section 5 protocol, FP32 timed in the same session at 50.6 ms): [results/evaluation/](low_rank/cp/results/evaluation/). Every model passed the fused-vs-unfused check and matches its training-time validation result within 2 images.
+
+| CP | Params | Macro F1 | Change vs FP32 (p) | Melanoma recall | Speed-up 1 / 4 threads | Size (MB) | Energy |
+|---|---|---|---|---|---|---|---|
+| FP32 baseline | 11.18 M | 71.04 | – | 66.5 | 1.00× / 1.00× | 44.8 | – |
+| 2× | 4.80 M | 69.89 | −1.2 (0.56) | 74.6 | 1.57× / 0.95× | 19.3 | **+27%** |
+| 3× | 3.24 M | 71.98 | +0.9 (0.61) | 77.5 | 1.81× / 0.97× | 13.1 | −6% |
+
+Before fine-tuning (BN recalibrated): 66.98 and 66.44 (both significantly below FP32); right after the factorization (GPU): 66.1 at 2× and 58.8 at 3×, much closer to FP32 than channel SVD (37.8 and 23.8).
+
+- **Accuracy kept:** no significant change in macro F1 at 2× or 3× (3.24 M parameters at 3×; Tucker-2: 3.07 M); melanoma recall rises significantly at both targets.
+- **No speed-up on 4 threads** (0.95× and 0.97×), where the other three methods reach 1.1–1.4×: the four thin convs per layer, two of them depthwise, use the threads poorly. On 1 thread it is as fast as channel SVD (1.81× at 3×).
+- **Energy:** +27% at 2× and −6% at 3× (estimate from run time: CP is slower than FP32 in the batched throughput run), against −25% and −33% for channel SVD.
+- **Conclusion:** on this CPU, CP is the weakest of the four low-rank methods for efficiency; Tucker-2 remains the best in FP32. Limits as for channel SVD: one seed, no test result, INT8 not tried (INT8 would add three intermediate activations per conv).
+
 ## 14. Combining: spatial SVD 2× + INT8 (static PTQ and QAT)
 
 The two kinds of compression act on different things: spatial SVD reduces the **number** of operations (half the MACs and parameters), INT8 the **cost** of each one (8-bit weights and activations, integer kernels). The three fine-tuned SVD 2× models (seeds 42, 1, 2) were quantized in two ways, each with **exactly the recipe of section 6**:
@@ -617,6 +641,7 @@ In brackets: change vs FP32 in points, and the number of seeds whose change is s
 - Fine-tuning protocol for pruning: the test drop of the control shows that selecting the epoch on validation overfits it. A fixed number of epochs (or a separate selection split) would give more reliable pruning results.
 - Done: Tucker-2 (section 13), evaluated on validation and test. Better than spatial SVD at 3× in FP32, but it loses about 26 points with INT8 PTQ and is slower than SVD 2× + INT8.
 - Done: channel-wise SVD (section 13), validation only, seed 42. Between spatial SVD and Tucker-2 in FP32. Not yet scored on test (it would be a fourth test round, logged in [test_protocol.md](evaluation/test_protocol.md)); INT8 not tried.
+- Done: CP decomposition (section 13), validation only, seed 42. Keeps macro F1 but gives no speed-up on 4 threads and little or negative energy saving; not scored on test, INT8 not tried.
 - Seeds 1 and 2 for filter pruning 20%, the only borderline setting with a single seed (2 training runs + 1 CPU evaluation, under 1 hour).
 - Longer fine-tuning (e.g. 30 epochs) for the borderline pruning settings (3 blocks, 20% filters), to check whether their loss is due to too short a fine-tuning.
 - Combine pruning and quantization: 2 blocks removed (or 3, if longer fine-tuning recovers it) + INT8 static PTQ / QAT, to compare with SVD 2× + INT8.
@@ -674,6 +699,15 @@ python low_rank/channel_svd/compress_channel_svd.py --targets 1.25 1.5 2 3      
 MODELS="fp32 csvd125_seed42_recal csvd125_seed42 csvd150_seed42_recal csvd150_seed42 csvd200_seed42_recal \
     csvd200_seed42 csvd300_seed42_recal csvd300_seed42"
 CUDA_VISIBLE_DEVICES="" python evaluation/evaluate.py --results-dir low_rank/channel_svd/results/evaluation --models $MODELS
+```
+
+**CP decomposition (section 13):**
+
+```bash
+CUDA_VISIBLE_DEVICES="" python low_rank/cp/speed_check_cp.py                 # speed check, random weights (about 20 min)
+python low_rank/cp/compress_cp.py --targets 2 3                               # about 90 min on the GPU
+CUDA_VISIBLE_DEVICES="" python evaluation/evaluate.py --models fp32 cp200_seed42_recal cp200_seed42 \
+    cp300_seed42_recal cp300_seed42 --results-dir low_rank/cp/results/evaluation   # about 90 min
 ```
 
 **Final test-set evaluation (section 15).** Each validation session is repeated with `--split test` into a sibling `*_test` folder (model lists: [evaluation/test_protocol.md](evaluation/test_protocol.md)). For example:

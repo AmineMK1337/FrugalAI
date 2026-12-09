@@ -48,6 +48,7 @@ SRC = {
     "I": ROOT / "low_rank/spatial_svd/results/evaluation_int8",  # spatial SVD 2x + INT8 PTQ / QAT, seeds 42, 1, 2
     "T": ROOT / "low_rank/tucker2/results/evaluation",  # Tucker-2 2x (seeds 42, 1, 2) + PTQ, 3x (seed 42)
     "C": ROOT / "low_rank/channel_svd/results/evaluation",  # channel SVD, all targets, seed 42
+    "P": ROOT / "low_rank/cp/results/evaluation",  # CP decomposition, 2x and 3x, seed 42
     # pruned models (seed 42) + INT8 weight-only / static PTQ / QAT, one session per pruning method
     "PU": ROOT / "pruning/quantized/results/evaluation_unstructured",
     "PF": ROOT / "pruning/quantized/results/evaluation_filter",
@@ -60,10 +61,13 @@ PRUNED_QUANT = [  # (title, FP32 session, INT8 session, [(label, run)])
     ("Whole-block pruning", "B", "PB", [(f"{k} block{'s' if k > 1 else ''}", f"blocks{k}_seed42") for k in range(1, 6)]),
     ("Residual-branch pruning", "R", "PR", [(f"{k} branches", f"branches{k}_seed42") for k in range(5, 9)]),
 ]
-# channel SVD (session C) was run after the test rounds: in the test tables only once its test session exists
+# channel SVD (session C) and CP (session P) were run after the test rounds: in the test tables only once their
+# test session exists
 CHANNEL_SVD_TESTED = (SRC["C"].with_name(SRC["C"].name + "_test") / "comparison").exists()
+CP_TESTED = (SRC["P"].with_name(SRC["P"].name + "_test") / "comparison").exists()
 SRC_BY_SPLIT = {"validation": SRC, "test": {k: v.with_name(v.name + "_test") for k, v in SRC.items()
-                                            if k != "C" or CHANNEL_SVD_TESTED}}
+                                            if (k != "C" or CHANNEL_SVD_TESTED) and (k != "P" or CP_TESTED)}}
+CP_TARGETS = [(200, "2"), (300, "3")]
 SRC = SRC_BY_SPLIT[SPLIT]
 SVD_TARGETS = [(125, "1.25"), (150, "1.5"), (200, "2"), (300, "3")]
 PTQ_SEEDS = ROOT / "quantization/ptq/static/results/validation_results.csv"
@@ -102,6 +106,11 @@ def tucker_model(t):
 def channel_model(t):
     """Channel-wise SVD row: seed 42 only."""
     return Model("C", f"csvd{t}_seed42")
+
+
+def cp_model(t):
+    """CP decomposition row: seed 42 only."""
+    return Model("P", f"cp{t}_seed42")
 
 
 def read_csv(path):
@@ -321,6 +330,10 @@ def table_variants():
          "Same calibration images, rank selection (1.25/1.5/2/3$\\times$ fewer MACs), BatchNorm re-estimation and "
          "fine-tuning as spatial SVD; $1{\\times}1$ weights = top-$r$ eigenvectors of the layer's real outputs (the "
          "best rank-$r$ fit for those data, no refit). Seed 42; run after the test evaluations.", "10 ep."),
+        ("CP (low rank)", "Each block $3{\\times}3$ conv replaced by four: $1{\\times}1$ to $R$ channels, "
+         "$3{\\times}1$ and $1{\\times}3$ depthwise, $1{\\times}1$ back.",
+         "As channel SVD (2/3$\\times$ fewer MACs); factors from CP-ALS on the weights, last $1{\\times}1$ conv "
+         "refitted on real outputs. Seed 42; after the test evaluations.", "10 ep."),
         ("Spatial SVD 2$\\times$ + INT8", "The fine-tuned spatial-SVD 2$\\times$ model, then quantized to W8A8.",
          "Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT "
          "above, starting from the PTQ ranges.", "PTQ: no; QAT: 10 ep."),
@@ -335,7 +348,7 @@ def table_variants():
            "\\begin{table}[htbp]", "\\centering",
            "\\caption{What each model in the result tables is. \\emph{Retrained}: epochs of training after "
            "compression (recipe in Table~\\ref{tab:setup}).}",
-           "\\label{tab:variants}", "\\footnotesize", "\\renewcommand{\\arraystretch}{1.1}",
+           "\\label{tab:variants}", "\\footnotesize", "\\renewcommand{\\arraystretch}{1.0}",
            "\\begin{tabularx}{\\linewidth}{@{}>{\\raggedright\\arraybackslash}p{2.5cm}"
            ">{\\raggedright\\arraybackslash}p{4.1cm}L>{\\centering\\arraybackslash}p{1.45cm}@{}}",
            "\\toprule",
@@ -401,6 +414,9 @@ def make_groups(test):
     *([("Low-rank factorization (channel SVD of the block convs), after fine-tuning$^{f}$", [
         (f"{label}$\\times$ fewer MACs", channel_model(t), "method") for t, label in SVD_TARGETS])]
       if CHANNEL_SVD_TESTED else []),
+    *([("Low-rank factorization (CP of the block convs), after fine-tuning$^{g}$", [
+        (f"{label}$\\times$ fewer MACs", cp_model(t), "method") for t, label in CP_TARGETS])]
+      if CP_TESTED else []),
     ("Combined: spatial SVD 2$\\times$ + INT8 (W8A8)", [
         ("+ static PTQ", Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
         ("+ QAT", Model("I", names=[f"svd200_seed{s}_qat" for s in SEEDS]), "method")]),
@@ -529,7 +545,8 @@ def main_groups():
         ("Low-rank factorization, after fine-tuning", [
             ("Spatial SVD, 2$\\times$ fewer MACs", svd_model(200), "method"),
             ("Tucker-2, 2$\\times$ fewer MACs$^{d}$", tucker_model(200), "method"),
-            *([("Channel SVD, 2$\\times$ fewer MACs$^{f}$", channel_model(200), "method")] if "C" in DATA else [])]),
+            *([("Channel SVD, 2$\\times$ fewer MACs$^{f}$", channel_model(200), "method")] if "C" in DATA else []),
+            *([("CP, 2$\\times$ fewer MACs$^{g}$", cp_model(200), "method")] if "P" in DATA else [])]),
         ("Combined with INT8 (W8A8)", [
             ("\\textbf{Spatial SVD 2$\\times$ + static PTQ (final model)}",
              Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
@@ -591,6 +608,9 @@ def detail_groups():
             *([("Channel SVD of the block convs, after fine-tuning$^{f}$", [
                 (f"{label}$\\times$ fewer MACs", channel_model(t), "method") for t, label in SVD_TARGETS])]
               if "C" in DATA else []),
+            *([("CP of the block convs, after fine-tuning$^{g}$", [
+                (f"{label}$\\times$ fewer MACs", cp_model(t), "method") for t, label in CP_TARGETS])]
+              if "P" in DATA else []),
             ("Combined with INT8 (W8A8)", [
                 ("SVD 2$\\times$ + static PTQ (final model)", Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]),
                  "method"),
@@ -703,6 +723,9 @@ def overview_groups():
         *([("Low rank: channel SVD$^{f}$", [
             (f"{label}$\\times$ fewer MACs", channel_model(t), "method") for t, label in SVD_TARGETS])]
           if "C" in DATA else []),
+        *([("Low rank: CP$^{g}$", [
+            (f"{label}$\\times$ fewer MACs", cp_model(t), "method") for t, label in CP_TARGETS])]
+          if "P" in DATA else []),
         ("Combined with INT8 (W8A8; PTQ = static PTQ)", [
             ("\\textbf{Spatial SVD 2$\\times$ + PTQ (final)}",
              Model("I", names=[f"svd200_seed{s}_ptq" for s in SEEDS]), "method"),
@@ -724,7 +747,7 @@ def table_overview():
     note = ("[] $^{\\ast}$: significant change vs.\\ the baseline (paired bootstrap, $p<0.05$). "
             f"{AVG}: mean of seeds 42, 1, 2{'' if TEST else ' (static PTQ: 3 calibration sets)'}; other rows: seed 42. "
             "Speed: CPU, batch 1, 1 thread; speed-up and $\\Delta$Energy vs.\\ the FP32 model timed in the same "
-            "session; $\\Delta$En.: change in energy per image. Notes $^{a}$--$^{f}$: Table~\\ref{tab:compression-comparison}; more columns: the detail tables.")
+            "session; $\\Delta$En.: change in energy per image. Notes $^{a}$--$^{g}$: Table~\\ref{tab:compression-comparison}; more columns: the detail tables.")
     return metric_table(caption, "tab:overview", overview_groups(), [note], bold=True, columns=OVERVIEW_COLUMNS,
                         portrait=True, size="\\scriptsize", tabcolsep="2.8pt", arraystretch="1.15")
 
@@ -765,6 +788,10 @@ def table_notes():
         "combination is in the detail tables.",
         "[f] Channel SVD: seed 42 only, run after the test evaluations, not yet scored on the test split. In "
         "Table~\\ref{tab:compression-comparison}: the 2$\\times$ setting, as for spatial SVD and Tucker-2.",
+        "[g] CP: seed 42 only, run after the test evaluations, not yet scored on the test split. Each block conv "
+        "becomes four convs ($1{\\times}1$, $3{\\times}1$ and $1{\\times}3$ depthwise, $1{\\times}1$): fewest "
+        "parameters, but no speed-up on 4 threads. In Table~\\ref{tab:compression-comparison}: the 2$\\times$ "
+        "setting.",
     ]
 
 

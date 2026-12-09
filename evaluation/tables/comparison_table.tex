@@ -67,6 +67,10 @@
 \quad 2$\times$ fewer MACs & 81.1 & 70.8 & 71.0 & 96.4 & 72.3$^{\ast}$ & 19.5 & 4.86 & 1.94 & 36.4 & 1.42 & $-$25 \\
 \quad 3$\times$ fewer MACs & 79.6$^{\ast}$ & 70.5 & 69.8 & 95.9 & 74.0$^{\ast}$ & 13.1 & 3.26 & 1.41 & 28.6 & 1.81 & $-$33 \\
 \addlinespace[3pt]
+\multicolumn{12}{@{}l}{\textit{Low rank: CP$^{g}$}} \\
+\quad 2$\times$ fewer MACs & 79.8$^{\ast}$ & 73.8 & 69.9 & 96.4 & 74.6$^{\ast}$ & 19.3 & 4.80 & 1.96 & 32.2 & 1.57 & $+$27 \\
+\quad 3$\times$ fewer MACs & 81.1 & 76.1$^{\ast}$ & 72.0 & 96.4 & \textbf{77.5}$^{\ast}$ & 13.1 & 3.24 & 1.40 & 27.9 & 1.81 & $-$6 \\
+\addlinespace[3pt]
 \multicolumn{12}{@{}l}{\textit{Combined with INT8 (W8A8; PTQ = static PTQ)}} \\
 \quad \textbf{Spatial SVD 2$\times$ + PTQ (final)}$^{\dagger}$ & 80.7 & 71.2 & 70.3 & 96.2 & 70.3 & 5.6 & 5.35 & 1.95 & \textbf{5.1} & \textbf{10.07} & \textbf{$-$90} \\
 \quad Spatial SVD 2$\times$ + QAT$^{\dagger}$ & 81.9 & 68.3 & 69.8 & 96.1 & 69.0 & 5.6 & 5.35 & 1.95 & \textbf{5.1} & 10.06 & \textbf{$-$90} \\
@@ -78,7 +82,7 @@
 \end{tabular}
 \begin{tablenotes}[flushleft]
 \scriptsize
-\item[] $^{\ast}$: significant change vs.\ the baseline (paired bootstrap, $p<0.05$). $^{\dagger}$: mean of seeds 42, 1, 2 (static PTQ: 3 calibration sets); other rows: seed 42. Speed: CPU, batch 1, 1 thread; speed-up and $\Delta$Energy vs.\ the FP32 model timed in the same session; $\Delta$En.: change in energy per image. Notes $^{a}$--$^{f}$: Table~\ref{tab:compression-comparison}; more columns: the detail tables.
+\item[] $^{\ast}$: significant change vs.\ the baseline (paired bootstrap, $p<0.05$). $^{\dagger}$: mean of seeds 42, 1, 2 (static PTQ: 3 calibration sets); other rows: seed 42. Speed: CPU, batch 1, 1 thread; speed-up and $\Delta$Energy vs.\ the FP32 model timed in the same session; $\Delta$En.: change in energy per image. Notes $^{a}$--$^{g}$: Table~\ref{tab:compression-comparison}; more columns: the detail tables.
 \end{tablenotes}
 \end{threeparttable}
 \end{table}
@@ -123,7 +127,7 @@ GPU time & 17.9 min & $\approx$3.3 min per run & 5.0 min \\
 \caption{What each model in the result tables is. \emph{Retrained}: epochs of training after compression (recipe in Table~\ref{tab:setup}).}
 \label{tab:variants}
 \footnotesize
-\renewcommand{\arraystretch}{1.1}
+\renewcommand{\arraystretch}{1.0}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{4.1cm}L>{\centering\arraybackslash}p{1.45cm}@{}}
 \toprule
 \textbf{Model} & \textbf{What changes} & \textbf{Settings} & \makecell{\textbf{Re-}\\\textbf{trained}} \\
@@ -142,6 +146,7 @@ Residual-branch pruning & The two convolutions of a block removed, its shortcut 
 Spatial SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3{\times}1$ conv to $r$ channels followed by a $1{\times}3$ conv. & Factors fitted on the layer's real inputs/outputs (whitened SVD + least-squares refit, 2{,}000 training images); per-layer ranks chosen greedily for 1.25/1.5/2/3$\times$ fewer MACs in the block convs; BatchNorm re-estimated before fine-tuning. & 10 ep. \\
 Tucker-2 (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $1{\times}1$ conv to $R_1$ channels, a $3{\times}3$ conv to $R_2$ channels and a $1{\times}1$ conv back. & Same calibration images, rank selection (2/3$\times$ fewer MACs), BatchNorm re-estimation and fine-tuning as spatial SVD; factors fitted on real inputs/outputs (whitened SVD of the input side, output eigenvectors, least-squares refit). Run after the test evaluation of the other models. & 10 ep. \\
 Channel SVD (low rank) & Each $3{\times}3$ conv of the 8 blocks replaced by a $3{\times}3$ conv to $r$ channels followed by a $1{\times}1$ conv back. & Same calibration images, rank selection (1.25/1.5/2/3$\times$ fewer MACs), BatchNorm re-estimation and fine-tuning as spatial SVD; $1{\times}1$ weights = top-$r$ eigenvectors of the layer's real outputs (the best rank-$r$ fit for those data, no refit). Seed 42; run after the test evaluations. & 10 ep. \\
+CP (low rank) & Each block $3{\times}3$ conv replaced by four: $1{\times}1$ to $R$ channels, $3{\times}1$ and $1{\times}3$ depthwise, $1{\times}1$ back. & As channel SVD (2/3$\times$ fewer MACs); factors from CP-ALS on the weights, last $1{\times}1$ conv refitted on real outputs. Seed 42; after the test evaluations. & 10 ep. \\
 Spatial SVD 2$\times$ + INT8 & The fine-tuned spatial-SVD 2$\times$ model, then quantized to W8A8. & Static PTQ: same recipe and calibration images as static PTQ above, no training. QAT: same recipe as QAT above, starting from the PTQ ranges. & PTQ: no; QAT: 10 ep. \\
 Tucker-2 2$\times$ + INT8 & The fine-tuned Tucker-2 2$\times$ model, then static PTQ (W8A8). & Same recipe and calibration images as SVD 2$\times$ + static PTQ, no training. & No \\
 Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then weight-only INT8, static PTQ or QAT. & Exactly the recipes above (same calibration images); a removed downsampling branch is fused into one Conv-ReLU. Unstructured: zeros kept in INT8 (and during QAT). Table~\ref{tab:pruned-int8}. & PTQ: no; QAT: 10 ep. \\
@@ -276,6 +281,7 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \quad Spatial SVD, 2$\times$ fewer MACs$^{\dagger}$ & 82.3 & 70.7 & 71.0 & 96.3 & 72.6 & 21.5 & 5.35 & 1.95 & 36.4 & 1.39 & 59 & 2.50 & $-$25 \\
 \quad Tucker-2, 2$\times$ fewer MACs$^{d}$$^{\dagger}$ & 81.1 & 73.4 & 71.8 & 96.2 & 71.3 & 19.3 & \textbf{4.78} & \textbf{1.94} & 32.6 & 1.56 & 57 & 2.54 & $-$24 \\
 \quad Channel SVD, 2$\times$ fewer MACs$^{f}$ & 81.1 & 70.8 & 71.0 & 96.4 & 72.3$^{\ast}$ & 19.5 & 4.86 & \textbf{1.94} & 36.4 & 1.42 & 56 & 2.58 & $-$25 \\
+\quad CP, 2$\times$ fewer MACs$^{g}$ & 79.8$^{\ast}$ & 73.8 & 69.9 & 96.4 & 74.6$^{\ast}$ & 19.3 & 4.80 & 1.96 & 32.2 & 1.57 & 67 & 4.24 & $+$27 \\
 \addlinespace[3pt]
 \multicolumn{14}{@{}l}{\textit{Combined with INT8 (W8A8)}} \\
 \quad \textbf{Spatial SVD 2$\times$ + static PTQ (final model)}$^{\dagger}$ & 80.7 & 71.2 & 70.3 & 96.2 & 70.3 & 5.6 & 5.35 & 1.95 & \textbf{5.1} & \textbf{10.07} & \textbf{47} & \textbf{0.32} & \textbf{$-$90} \\
@@ -289,13 +295,14 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \begin{tablenotes}[flushleft]
 \scriptsize
 \item[] Validation split ($n=1{,}532$), used for every choice. Pruned and factorized models keep the fine-tuning epoch with the best validation macro F1, so their validation scores are slightly optimistic; held-out test results: comparison\_table\_test.pdf. $\uparrow$/$\downarrow$: higher/lower is better. $^{\ast}$: significant change vs.\ the baseline, up or down (paired bootstrap, $p<0.05$; 95\% CIs are about $\pm$4 points on macro F1, so 1--2 point differences without $^{\ast}$ are not meaningful). $^{\dagger}$: mean of 3 runs (seeds 42, 1, 2; static PTQ: 3 calibration sets), $^{\ast}$ only if significant in all 3 in the same direction; other rows: seed 42. Bal.\ Acc.\ = macro recall; Mel.\ Rec.\ = melanoma recall.
-\item[] Speed: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript; batch 1, median of 200 runs, median of 3 interleaved repeats, 1 thread. FP32 latency varied from 50.6 to 54.0\,ms between the 17 timing sessions, so speed-up and $\Delta$Energy are against the FP32 model timed in the same session. GFLOPs are counted on the FP32 graph (INT8 runs the same operations in INT8). Energy: CodeCarbon estimate per 1{,}000 images (no power counter; it follows run time); differences below about 5\% are noise.
+\item[] Speed: CPU (Intel Xeon Gold 6348), BatchNorm fused, TorchScript; batch 1, median of 200 runs, median of 3 interleaved repeats, 1 thread. FP32 latency varied from 50.6 to 54.0\,ms between the 18 timing sessions, so speed-up and $\Delta$Energy are against the FP32 model timed in the same session. GFLOPs are counted on the FP32 graph (INT8 runs the same operations in INT8). Energy: CodeCarbon estimate per 1{,}000 images (no power counter; it follows run time); differences below about 5\% are noise.
 \item[a] Weights are INT8 on disk only and converted back to FP32 when loaded: smaller file, same speed.
 \item[b] Zeros are still stored and computed (dense kernels), so no gain in size or speed. Non-zero parameters: 7.83/5.59/3.36/1.13\,M at 30/50/70/90\%.
 \item[c] Removing the residual branch of a block with an identity shortcut is removing the block, so 1--4 branches are the models of 1--4 blocks; 5--8 also remove downsampling blocks (their 1$\times$1 shortcut is kept).
 \item[d] Tucker-2 was run after the first test evaluation, settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum).
 \item[e] Pruning + INT8: seed 42 only, run after the first test evaluation, settings fixed beforehand (evaluation/test\_protocol.md, addendum). In Table~\ref{tab:compression-comparison}: the pruning setting chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every combination is in the detail tables.
 \item[f] Channel SVD: seed 42 only, run after the test evaluations, not yet scored on the test split. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting, as for spatial SVD and Tucker-2.
+\item[g] CP: seed 42 only, run after the test evaluations, not yet scored on the test split. Each block conv becomes four convs ($1{\times}1$, $3{\times}1$ and $1{\times}3$ depthwise, $1{\times}1$): fewest parameters, but no speed-up on 4 threads. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting.
 \end{tablenotes}
 \end{threeparttable}
 \end{sidewaystable}
@@ -577,6 +584,10 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \quad 2$\times$ fewer MACs & 81.1 & 70.8 & 71.0 & 96.4 & 72.3$^{\ast}$ & 19.5 & 4.86 & 1.94 & 36.4 & 1.42 & 56 & 2.58 & $-$25 \\
 \quad 3$\times$ fewer MACs & 79.6$^{\ast}$ & 70.5 & 69.8 & 95.9 & 74.0$^{\ast}$ & 13.1 & 3.26 & 1.41 & 28.6 & 1.81 & 49 & 2.29 & $-$33 \\
 \addlinespace[3pt]
+\multicolumn{14}{@{}l}{\textit{CP of the block convs, after fine-tuning$^{g}$}} \\
+\quad 2$\times$ fewer MACs & 79.8$^{\ast}$ & 73.8 & 69.9 & 96.4 & 74.6$^{\ast}$ & 19.3 & 4.80 & 1.96 & 32.2 & 1.57 & 67 & 4.24 & $+$27 \\
+\quad 3$\times$ fewer MACs & 81.1 & 76.1$^{\ast}$ & 72.0 & 96.4 & 77.5$^{\ast}$ & 13.1 & 3.24 & 1.40 & 27.9 & 1.81 & 57 & 3.14 & $-$6 \\
+\addlinespace[3pt]
 \multicolumn{14}{@{}l}{\textit{Combined with INT8 (W8A8)}} \\
 \quad SVD 2$\times$ + static PTQ (final model)$^{\dagger}$ & 80.7 & 71.2 & 70.3 & 96.2 & 70.3 & 5.6 & 5.35 & 1.95 & 5.1 & 10.07 & 47 & 0.32 & $-$90 \\
 \quad SVD 2$\times$ + QAT$^{\dagger}$ & 81.9 & 68.3 & 69.8 & 96.1 & 69.0 & 5.6 & 5.35 & 1.95 & 5.1 & 10.06 & 47 & 0.32 & $-$90 \\
@@ -587,6 +598,7 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \scriptsize
 \item[d] Tucker-2 was run after the first test evaluation, settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum).
 \item[f] Channel SVD: seed 42 only, run after the test evaluations, not yet scored on the test split. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting, as for spatial SVD and Tucker-2.
+\item[g] CP: seed 42 only, run after the test evaluations, not yet scored on the test split. Each block conv becomes four convs ($1{\times}1$, $3{\times}1$ and $1{\times}3$ depthwise, $1{\times}1$): fewest parameters, but no speed-up on 4 threads. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting.
 \end{tablenotes}
 \end{threeparttable}
 \end{sidewaystable}
