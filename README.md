@@ -414,11 +414,15 @@ Best setting of each method without a significant loss of macro F1 against FP32 
 | **Whole-block pruning** | 2 blocks | **71.23** | 3 | **1.25×** | 43.3 | −23% | 10 epochs |
 | Residual-branch pruning | 2 branches (= 2 blocks); ≥ 5 fails | 71.02 | 3 | 1.25× | 43.3 | −22% | 10 epochs |
 | **Spatial SVD** (section 13) | 2× fewer MACs in the block convs | **70.98** | 3 | **1.39×** | 21.5 (2.1×) | −25% | 10 epochs |
+| Tucker-2 (section 13) | 3× fewer MACs in the block convs | 72.47 | 1 | 1.85× | 12.4 (3.6×) | −32% | 10 epochs |
+| Channel SVD (section 13) | 3× fewer MACs in the block convs | 69.80 | 1 | 1.81× | 13.1 (3.4×) | −33% | 10 epochs |
+| CP decomposition (section 13) | 3× fewer MACs in the block convs; no speed-up on 4 threads | 71.98 | 1 | 1.81× | 13.1 (3.4×) | −6% | 10 epochs |
 | **Spatial SVD 2× + static PTQ INT8** (section 14) | both combined | **70.28** | 3 | **10.1×** | **5.6 (8×)** | **−90%** | 10 epochs (SVD) + calibration |
 
 - **Quantization is the far better single technique on this CPU:** INT8 QAT (or static PTQ, with no training at all) is 7.5× faster, 4× smaller and uses an estimated 87% less energy, at the FP32 macro F1.
 - **The best pruning method is whole-block pruning (2 blocks):** 1.25× faster at no loss. Unstructured pruning keeps or even raises accuracy but gives no speed or energy gain (dense kernels); filter pruning gains little before it loses accuracy.
-- **Spatial SVD 2× is the best FP32 method:** 1.39× faster, a 2.1× smaller file and 25% less energy at no loss (70.98 on 3 seeds), ahead of whole-block pruning.
+- **Spatial SVD 2× is the best FP32 method confirmed on 3 seeds and on test:** 1.39× faster, a 2.1× smaller file and 25% less energy at no loss (70.98 on 3 seeds), ahead of whole-block pruning.
+- **The three later low-rank methods** (run after the test round of section 15, seed 42 only) all keep macro F1 at 3× fewer MACs (no significant change), with 1.8× speed-up on 1 thread and a 3.4–3.6× smaller file. **Tucker-2** is the most accurate and fastest on 1 thread, but its validation lead did not hold on test (section 13). **Channel SVD** is the fastest on 4 threads (1.43×). **CP** has no speed-up on 4 threads (0.97×) and saves only 6% energy. Their macro F1 values (69.8–72.5) come from one seed each, and none differs significantly from FP32.
 - **They combine well.** Spatial SVD 2× followed by INT8 static PTQ (section 14) is 10.1× faster than FP32 (5.05 ms vs 6.8 ms for INT8 alone), 8× smaller (5.6 MB) and uses an estimated 90% less energy, with no significant loss of macro F1 (70.28 on 3 seeds). Plain accuracy drops by 2 points for 2 of the 3 seeds (significant). QAT on the SVD model recovers plain accuracy but significantly lowers balanced accuracy for 2 seeds, so static PTQ is kept.
 - **Limits.** All numbers in this section are on the validation split, which was also used to pick epochs (slightly optimistic); the held-out test results are in section 15. The fine-tuning length (10 epochs) was fixed for every method, not tuned, and many heavy-pruning runs were still improving at epoch 10, so their losses may be overestimated. Energy is estimated from run time (no power counter).
 
@@ -437,8 +441,11 @@ A single training run varies by about ±1–2 macro-F1 points with the seed (sec
 | Whole-block pruning | all: 1–5 blocks | – |
 | Residual-branch pruning | all: 1–8 branches | – |
 | Spatial SVD | 2× | 1.25×, 1.5×, 3× |
+| Tucker-2 | 2× | 3× |
+| Channel SVD | – | 1.25×, 1.5×, 2×, 3× |
+| CP decomposition | – | 2×, 3× |
 
-The single-seed settings do not change any conclusion: unstructured 30%, 50% and 90% show no loss after fine-tuning (macro F1 72.4, 72.8 and 71.0 vs 71.04 for FP32), like 70% on 3 seeds, and the filter-pruning losses at 30% and 40% (−7.8 and −10.4 points) are far beyond the seed spread. The only borderline one is **filter pruning 20%** (−3.8 points, single seed, not significant), whose loss is of the order of the seed spread.
+The single-seed settings do not change any conclusion: unstructured 30%, 50% and 90% show no loss after fine-tuning (macro F1 72.4, 72.8 and 71.0 vs 71.04 for FP32), like 70% on 3 seeds, and the filter-pruning losses at 30% and 40% (−7.8 and −10.4 points) are far beyond the seed spread. The only borderline one is **filter pruning 20%** (−3.8 points, single seed, not significant), whose loss is of the order of the seed spread. Tucker-2 3×, channel SVD and CP do not change the conclusions either (they were run after the final model was chosen), but their ranking among themselves is not settled by one seed.
 
 ## 13. Low-rank factorization: spatial SVD (FP32)
 
