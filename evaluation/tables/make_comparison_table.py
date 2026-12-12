@@ -789,8 +789,8 @@ def table_notes():
         "[f] Channel SVD: seed 42 only, run after the test evaluations, not yet scored on the test split. In "
         "Table~\\ref{tab:compression-comparison}: the 2$\\times$ setting, as for spatial SVD and Tucker-2.",
         "[g] CP: seed 42 only, run after the test evaluations, not yet scored on the test split. Each block conv "
-        "becomes four convs ($1{\\times}1$, $3{\\times}1$ and $1{\\times}3$ depthwise, $1{\\times}1$): fewest "
-        "parameters, but no speed-up on 4 threads. In Table~\\ref{tab:compression-comparison}: the 2$\\times$ "
+        "becomes four convs ($1{\\times}1$, $3{\\times}1$ and $1{\\times}3$ depthwise, $1{\\times}1$); no "
+        "speed-up on 4 threads. In Table~\\ref{tab:compression-comparison}: the 2$\\times$ "
         "setting.",
     ]
 

@@ -302,7 +302,7 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \item[d] Tucker-2 was run after the first test evaluation, settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum).
 \item[e] Pruning + INT8: seed 42 only, run after the first test evaluation, settings fixed beforehand (evaluation/test\_protocol.md, addendum). In Table~\ref{tab:compression-comparison}: the pruning setting chosen on its own, with the W8A8 method (static PTQ or QAT) of higher validation macro F1; every combination is in the detail tables.
 \item[f] Channel SVD: seed 42 only, run after the test evaluations, not yet scored on the test split. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting, as for spatial SVD and Tucker-2.
-\item[g] CP: seed 42 only, run after the test evaluations, not yet scored on the test split. Each block conv becomes four convs ($1{\times}1$, $3{\times}1$ and $1{\times}3$ depthwise, $1{\times}1$): fewest parameters, but no speed-up on 4 threads. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting.
+\item[g] CP: seed 42 only, run after the test evaluations, not yet scored on the test split. Each block conv becomes four convs ($1{\times}1$, $3{\times}1$ and $1{\times}3$ depthwise, $1{\times}1$); no speed-up on 4 threads. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting.
 \end{tablenotes}
 \end{threeparttable}
 \end{sidewaystable}
@@ -598,7 +598,7 @@ Pruning + INT8 & Each fine-tuned pruned model (every setting, seed 42), then wei
 \scriptsize
 \item[d] Tucker-2 was run after the first test evaluation, settings fixed on validation beforehand (evaluation/test\_protocol.md, addendum).
 \item[f] Channel SVD: seed 42 only, run after the test evaluations, not yet scored on the test split. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting, as for spatial SVD and Tucker-2.
-\item[g] CP: seed 42 only, run after the test evaluations, not yet scored on the test split. Each block conv becomes four convs ($1{\times}1$, $3{\times}1$ and $1{\times}3$ depthwise, $1{\times}1$): fewest parameters, but no speed-up on 4 threads. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting.
+\item[g] CP: seed 42 only, run after the test evaluations, not yet scored on the test split. Each block conv becomes four convs ($1{\times}1$, $3{\times}1$ and $1{\times}3$ depthwise, $1{\times}1$); no speed-up on 4 threads. In Table~\ref{tab:compression-comparison}: the 2$\times$ setting.
 \end{tablenotes}
 \end{threeparttable}
 \end{sidewaystable}

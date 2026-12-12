@@ -7,7 +7,7 @@ CP decomposition (Lebedev et al., 2015) is the fourth low-rank method, after [sp
 2. **Training** at 2× and 3× MAC reduction anyway, to measure its accuracy with the same recipe as the other methods
    (validation only; the test split is never loaded), then the CPU evaluation of the trained models.
 
-**In short:** CP keeps the baseline's macro F1 (no significant change at 2× or 3×) with the fewest parameters, and is
+**In short:** CP keeps the baseline's macro F1 (no significant change at 2× or 3×) with 2.3–3.5× fewer parameters, and is
 1.6–1.8× faster on 1 thread, but it gives **no speed-up on 4 threads** and saves little energy (3×) or costs more (2×).
 On this CPU, channel SVD and Tucker-2 are the better low-rank choices.
 
@@ -176,7 +176,8 @@ its training-time validation accuracy within 2 images.
 | 3×, BN recalibrated | 66.44 | −4.6 (0.018) | 52.6 | 13.1 | 1.80× / 1.03× | +5% | −3% |
 | **3×, fine-tuned** | 71.98 (67.8–75.6) | +0.9 (0.61) | 77.5 (+11.0, p<0.01) | 13.1 | 1.81× / 0.97× | +6% | −6% |
 
-- **Accuracy:** after fine-tuning, no significant change in macro F1, balanced accuracy or AUC at 2× or 3×; melanoma
+- **Accuracy:** after fine-tuning, no significant change in macro F1 or AUC at 2× or 3×; balanced accuracy rises
+  significantly at 3× (+4.7 points, p=0.032), not at 2× (+2.3, p=0.32); melanoma
   recall rises significantly at both. Plain accuracy drops at 2× (−2.4 points, p=0.008), not at 3× (−1.1, p=0.25).
   Before fine-tuning (BN recalibrated only), both lose 4–5 points of macro F1 (significant).
 - **1 thread:** 1.57× and 1.81× faster, as predicted by the speed check of Part 1 (1.45× and 1.68×).
